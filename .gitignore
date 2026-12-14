@@ -1,0 +1,12 @@
+build/
+dumps/
+archive/
+firmware/*.img
+lib/hostap/
+lib/micro-ecc/
+__pycache__/
+.pio/
+asset/USR_*.jpg
+lib/sae/test_host
+lib/sae/*.elf
+asset/site_survey.png
