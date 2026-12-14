@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="asset/w610_case.png" width="300" alt="USR-W610 serial-to-WiFi converter">
+
 # Rebus_W610/Universal_Converter
 
 A study on adding on-device Modbus polling and WPA3 to the USR-W610 by
@@ -441,6 +443,11 @@ publish or commit them without checking.
 Firmware A is a uImage: a 9280-byte loader, then the LZMA-compressed firmware. It loads at
 `0x80000400`, so runtime address = unpacked file offset + `0x80000400`.
 
+<p align="center">
+  <img src="asset/fig_stack.png" width="760" alt="Software stack of the converter, reconstructed from the firmware.">
+  <br><em>Figure 4. Software stack of the converter, reconstructed from the firmware.</em>
+</p>
+
 ## Start from zero
 
 ### 1. Install the tools
@@ -486,7 +493,7 @@ cmp dumps/read1.bin dumps/read2.bin && cp dumps/read1.bin dumps/backup_good.bin
 
 <p align="center">
   <img src="asset/fig_module.jpg" width="900" alt="Underside of the Wi-Fi module, with the SPI flash and its programming pads.">
-  <br><em>Figure 4. Underside of the Wi-Fi module, with the SPI flash and its programming pads.</em>
+  <br><em>Figure 5. Underside of the Wi-Fi module, with the SPI flash and its programming pads.</em>
 </p>
 
 ### 3. Understand the stock firmware
