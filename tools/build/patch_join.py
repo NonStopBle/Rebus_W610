@@ -314,6 +314,7 @@ for m in list(re.finditer(rb'\x5d\x00\x00', new)):
     pages.append((o, size))
 print('other pages blanked', count, 'saved', saved, 'Chinese pages blanked', zh_n)
 assert zh_n == len(ZH)
+exec(open('../tools/build/ui_slot.py').read())          # single-page web UI
 assert len(new) == len(old)
 flt = [{'id': lzma.FILTER_LZMA1, 'preset': 9, 'dict_size': 1 << 23, 'lc': 3, 'lp': 0, 'pb': 2}]
 c = bytearray(lzma.compress(new, format=lzma.FORMAT_ALONE, filters=flt))
@@ -326,10 +327,10 @@ AT = 0xC8800 - 64
 MB = 0x2000                      # Modbus block: the bytes just before the flash code (modbus.ld)
 mb = open('modbus.bin', 'rb').read()
 assert len(mb) <= MB and mb[:4] == b'SUBM', 'modbus block'
-print('image', len(body), 'limit', AT - MB)
-assert len(body) <= AT - MB, 'compressed image reaches the Modbus block'
-print('free before Modbus block', AT - MB - len(body))
-body = body.ljust(AT - MB, b'\xff') + mb.ljust(MB, b'\xff') + open('flash.bin', 'rb').read()
+print('image', len(body), 'limit', AT - MB - UI_RES)
+assert len(body) <= AT - MB - UI_RES, 'compressed image reaches the UI in flash'
+print('free before the UI in flash', AT - MB - UI_RES - len(body))
+body = body.ljust(AT - MB - UI_RES, b'\xff') + ui_blob.ljust(UI_RES, b'\xff') + mb.ljust(MB, b'\xff') + open('flash.bin', 'rb').read()
 assert 64 + len(body) <= REGION
 hdr[12:16] = struct.pack('>I', len(body)); hdr[24:28] = struct.pack('>I', zlib.crc32(body))
 hdr[4:8] = bytes(4); hdr[4:8] = struct.pack('>I', zlib.crc32(hdr))

@@ -32,8 +32,8 @@ void poll_thread(u32 arg)
     if (XIP_MAGICW == XIP_MAGIC)
         ticks = flash_init();     /* settings; also enables the SAE hooks */
 
-    if (ticks && MB_MAGICW == MB_MAGIC)
-        MB_RUN(ticks);            /* the Modbus engine in flash: does not return */
+    if (XIP_MAGICW == XIP_MAGIC && MB_MAGICW == MB_MAGIC)
+        MB_RUN(ticks);            /* the Modbus engine in flash: does not return; ticks 0 = polling off, it only serves the Power Meter reset */
     for (;;)
         thread_delay(100, 0);
 }

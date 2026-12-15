@@ -11,3 +11,4 @@ lib/sae/test_host
 lib/sae/*.elf
 asset/site_survey.png
 tools/test/esp32_wpa3_ap/pass.h
+node_modules/

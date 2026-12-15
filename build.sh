@@ -31,12 +31,16 @@ ${CROSS}objcopy -O binary -j .text flash.elf flash.bin
 
 echo "== Modbus block (8192 bytes just before the flash code)"
 ${CROSS}gcc $CFLAGS -ffunction-sections -fno-builtin -I../src -Wl,--build-id=none -Wl,-e,modbus_run -T ../src/modbus.ld \
-    ../src/modbus_entry.S ../src/modbus.c -lgcc -o modbus.elf
+    ../src/modbus_entry.S ../src/modbus.c ../src/uipage.c -lgcc -o modbus.elf
 ${CROSS}objcopy -O binary -j .text modbus.elf modbus.bin
 
 echo "== RAM code (poll thread and hook stubs)"
 ${CROSS}gcc $CFLAGS -I../src -Wl,--build-id=none -T ../src/poll.ld ../src/poll_join.c ../src/hooks.S -o poll_join.elf
 ${CROSS}objcopy -O binary poll_join.elf poll_join.bin
+
+echo "== web UI (Rebus page + shim, one file)"
+[ -d ../tools/build/ui/node_modules ] || (cd ../tools/build/ui && npm install --silent)
+UIVER="USR-W610 $(date +%F)" node ../tools/build/ui/mkui.js usr_ui.html
 
 echo "== patch stock firmware and check the image"
 python3 -I ../tools/build/check_flash.py

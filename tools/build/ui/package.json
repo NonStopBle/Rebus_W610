@@ -1,0 +1,1 @@
+{"name":"usr-ui-build","private":true,"description":"Build tools for the single-page web UI (minify only)","dependencies":{"acorn":"^8","clean-css":"^5","html-minifier-terser":"^7","jsdom":"^24","puppeteer-core":"^26.2.0","terser":"^5"}}

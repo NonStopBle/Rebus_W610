@@ -20,10 +20,10 @@ assert len(new) == len(old)
 diff = [i for i in range(len(new)) if new[i] != old[i]]
 words = [0x800207d8, 0x800207dc, 0x8009bbbc, 0x801e2644, 0x801e2648, 0x801e264c, 0x801e2650, 0x800dec24, 0x800dc168, 0x800dc16c, 0x800dc170, 0x800da7b4, 0x800da7b8, 0x800ddf6c, 0x801ab590, 0x801ab594, 0x800e2b08, 0x800e2b0c, 0x800a2424, 0x800a2430, 0x800a248c, 0x800a2494,
          0x800d20d8, 0x800d20dc, 0x80012864, 0x80012868, 0x8011d688,
-         0x800b8d00, 0x800b8908]
+         0x800b8d00, 0x800b8908, 0x80024ee8, 0x80025ce0, 0x800264c8, 0x80027014, 0x800277dc, 0x80027f50]
 for i in diff:
     v = i + 0x80000400
-    assert (0x8001a00c <= v < 0x8001a498 or 0x2024c1 <= i < 0x2024c1 + 400000 or 0x2049b4 <= i < 0x2049b4 + 6000 or 0x20ab54 <= i < 0x20ab54 + 4932 or v & ~3 in words or any(o <= i < o + n for o, n in (map(int, l.split()) for l in open('pages.txt')))), ('unexpected change', hex(v))
+    assert (0x8001a00c <= v < 0x8001a498 or 0x2024c1 <= i < 0x2024c1 + 400000 or 0x2049b4 <= i < 0x2049b4 + 6000 or 0x20ab54 <= i < 0x20ab54 + 4932 or 0x1f2c68 <= i < 0x1f2c68 + 143375 or 0x217394 <= i < 0x217394 + 89 * 28 or 0x800115c0 <= v < 0x800115d0 or 0x1b81f8 <= i < 0x1b8208 or 0x1b82c0 <= i < 0x1b82d0 or v & ~3 in words or any(o <= i < o + n for o, n in (map(int, l.split()) for l in open('pages.txt')))), ('unexpected change', hex(v))
 assert new[0x8001a3d8 - 0x80000400:0x8001a46c - 0x80000400] == bytes(0x94), 'serial ring not zero'
 assert new[0x8001a470 - 0x80000400:0x8001a498 - 0x80000400] == bytes(0x28), 'RAM data area not zero' 
 print('unpacked size', len(new), '(same as stock); diff', hex(diff[0]+0x80000400), '-', hex(diff[-1]+0x80000400))

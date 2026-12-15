@@ -92,10 +92,42 @@ int main(void)
     int k1 = job_add(t, 1, 3, 0, 1, 1, UINT16), k2 = job_add(t, 1, 3, 1, 2, 1, FLOAT32);
     d[0] = 0x12; d[1] = 0x34; job_store(t, k1, 0, d, 2);
     u8 fl[4] = {0x3f, 0x80, 0, 0}; job_store(t, k2, 1, fl, 4);
-    u8 pk[4 + 9 * JOBS_MAX + 5]; n = job_pack(t, 1, pk, -1);
-    assert(n == 4 + 3 + 5 + 1 + 2 + 2 && pk[0] == '#' && pk[1] == 'f' && pk[2] == 8 && pk[3] == 0);
-    assert(pk[4] == UINT16 && pk[5] == 0x34 && pk[6] == 0x12 && pk[7] == FLOAT32 && pk[8] == 0 && pk[11] == 0x3f && pk[12] == 1);
+    u8 pk[PACK_MAX]; n = job_pack(t, 1, 0x01020304, pk, -1);
+    assert(n == 5 + 14 + 1 + 8 + 2 + 2 && pk[0] == '#' && pk[1] == 0 && pk[2] == 'f' && pk[3] == 14 && pk[4] == 0);
+    assert(pk[5] == UINT16 && pk[6] == 1 && pk[7] == 1 && pk[8] == 0 && pk[9] == 0x34 && pk[10] == 0x12);
+    assert(pk[11] == FLOAT32 && pk[12] == 1 && pk[13] == 2 && pk[14] == 0 && pk[15] == 0 && pk[18] == 0x3f);
+    assert(pk[19] == 1 && pk[20] == 4 && pk[23] == 1 && pk[24] == 0);
     assert(mb_crc(pk, n - 2) == 0 && pk[n - 2] == '\r' && pk[n - 1] == '\n');
-    memset(t, 0, sizeof t); n = job_pack(t, 0, pk, -1); assert(n == 4 + 1 + 2 + 2 && pk[2] == 0);
+    memset(t, 0, sizeof t); n = job_pack(t, 0, 0, pk, -1); assert(n == 5 + 1 + 8 + 2 + 2 && pk[3] == 0);
+    /* Copy Registers From (job_copy_dev): a whole device again for other slaves; followers keep the source's register id */
+    memset(t, 0, sizeof t);
+    int m0 = job_add(t, 1, 3, 100, 2, 10, FLOAT32), m1 = job_add(t, 1, 4, 200, 1, 20, UINT16), mw = job_add(t, 1, 6, 5, 1, 0, UINT16);
+    assert(m0 == 0 && m1 == 1 && mw == 2);
+    assert(job_copy_dev(t, 0, 3, 2, -1) == 2);                       /* two reads copied, the write is left out */
+    assert(t[3].slave == 2 && t[3].func == 3 && t[3].addr == 100 && t[3].dtype == FLOAT32 && t[3].interval == 10 && t[3].src == 1);
+    assert(t[4].slave == 2 && t[4].func == 4 && t[4].addr == 200 && t[4].interval == 20 && t[4].src == 2 && !t[5].used);
+    assert(job_copy_dev(t, 0, 3, 3, 50) == 2 && t[5].interval == 50 && t[6].interval == 50 && t[5].src == 1);
+    assert(job_copy_dev(t, 0, 3, 1, -1) < 0 && job_copy_dev(t, 0, 3, 0, -1) < 0 && job_copy_dev(t, 0, 3, 248, -1) < 0);   /* the same unit id as the source; not a unit id */
+    assert(job_copy_dev(t, 0, 3, 2, -1) < 0);                        /* slave 2 follows already */
+    assert(job_copy_dev(t, 3, 2, 4, -1) < 0);                        /* a follower cannot be followed (no chains) */
+    assert(job_copy_dev(t, 2, 1, 4, -1) < 0 && job_copy_dev(t, 0, 0, 4, -1) < 0 && job_copy_dev(t, -1, 2, 4, -1) < 0 && job_copy_dev(t, 190, 20, 4, -1) < 0);
+    {   /* the packet: same register id, other unit id, own value; the source's values are not touched */
+        u8 v1[4] = {0x3f, 0x80, 0, 0}, v2[4] = {0x40, 0, 0, 0};
+        job_store(t, 0, 100, v1, 4); job_store(t, 3, 100, v2, 4);
+        u8 pk[PACK_MAX]; int n = job_pack(t, 0, 0, pk, -1);
+        assert(pk[5] == FLOAT32 && pk[6] == 1 && pk[7] == 1 && pk[8] == 0 && pk[11] == 0x80 && pk[12] == 0x3f);   /* job 0: unit 1, register id 1, value 1.0 (little-endian) */
+        int o = 5 + 8 + 6;                                             /* job 1 is a UINT16 read with no value yet: 6 bytes; then the first follower */
+        assert(pk[o] == FLOAT32 && pk[o + 1] == 2 && pk[o + 2] == 1 && pk[o + 3] == 0 && pk[o + 6] == 0 && pk[o + 7] == 0x40);   /* follower job 3: unit 2, register id 1, value 2.0 */
+        o += 8;                                                        /* job 4 (follows job 1): unit 2, register id 2 */
+        assert(pk[o] == UINT16 && pk[o + 1] == 2 && pk[o + 2] == 2 && pk[o + 3] == 0);
+        (void)n;
+        n = job_pack(t, 0, 0, pk, 3); assert(pk[5] == FLOAT32 && pk[6] == 2 && pk[7] == 1 && pk[8] == 0);   /* a live packet of one follower job */
+    }
+    {   /* a table with no room: nothing is added (all or nothing) */
+        memset(t, 0, sizeof t);
+        for (int i = 0; i < JOBS_MAX - 1; i++) assert(job_add(t, 1, 3, i, 1, 10, UINT16) == i);
+        assert(job_copy_dev(t, 0, 2, 2, -1) < 0 && !t[JOBS_MAX - 1].used);
+        assert(job_copy_dev(t, 0, 1, 2, -1) == 1 && t[JOBS_MAX - 1].used && t[JOBS_MAX - 1].src == 1);
+    }
     puts("jobs test OK");
 }

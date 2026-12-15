@@ -839,3 +839,36 @@ five times. It has not been done on the 2026-12-15 build. Say so in the log unti
 | MLME | The driver's management state machines (auth, assoc) running on one thread |
 | EABI | Embedded ABI calling convention: arguments 5-8 in registers `t0-t3` |
 | Telemetry ring | The 8-entry code buffer reported through the polled Modbus register address |
+
+## Serving a page from flash (XIP page, 2026-12-15)
+
+Goal: a web page bigger than the stock slots, without growing the unpacked image.
+
+1. **Read the loader first.** The page loader 0x800098c0 treats a file-table entry (28 bytes, see docs/WEBUI.md s7) by its flags halfword (+12):
+   bit 0 = LZMA page, bit 3 = "ready". With flags 9 and a non-zero page pointer in word 4 (+16) the loader returns the entry untouched, and the
+   release function 0x80009868 does not free a page whose bit 3 is set. So the page pointer can be any readable address, including flash
+   (memory-mapped uncached at 0xBC000000 + flash offset).
+2. **The serve step** (0x80009d88) calls `entry[1](ctx, entry[4])`. A handler that sends data uses `0x8000beac(ctx, data, start, length)`, which is a plain send.
+3. **Handler in flash** (`src/uipage.c`, linked into the Modbus block): the pointer is an LZMA stream with its byte length in the word before it; it
+   allocates (0x801a32e4) the unpacked size (0x8014f540), unpacks with 0x8014f56c, sends, frees (0x801a3500).
+4. **Table patch** (`tools/build/ui_slot.py`): entry /EN/hfwds.html renamed in place to /EN/usr.html, flags 9, word 4 = flash address of the stream,
+   word 1 = handler address (from `nm modbus.elf`). Sizes stay, so no other page moves. `/index.htm` becomes a one-line redirect.
+5. **Check offline** by walking the new table in the finished image, following the pointer into the uImage and unpacking it (must equal the built page).
+   The handler itself can only be proven on the board.
+
+Settings written as one request: the shim batches saves for the same page and command in the same tick (`S()` in `src/webui/w610.js`), and only changed ids are sent.
+
+
+## Engine values and requests without a new endpoint (2026-12-15)
+
+* **Shared RAM:** the serial ring header (`rxb`, 0x8001a3d8) has two free words. `+8` = pointer to the engine's job table (0 = engine not running), `+12` = state of the last Power Meter reset (`seq << 16 | unit << 8 | result`). Flash handlers read them; nothing else is needed because both sides run in the same address space. Allocate once with `fw_malloc`.
+* **Text page from flash:** same trick as `ui_page`: a table entry with flags 9 and a page pointer (any valid address) plus a handler address in the flash block. The handler builds text in a `fw_alloc` buffer and calls `send_page(ctx, buf, 0, len)`, then `fw_free`. `/EN/set_lang_zhcn.html` became `/EN/vals.html` this way (name rewritten in place; the whitelist in `mkupload_join.py` allows the 16 bytes).
+* **Request from the page to the engine:** write a stock key that nothing uses. `RMPORT` (`SYS_RM_PORT`, type 1 = number; `cfg_get` returns it as a decimal string) is written by the page through `do_cmd` like any setting; the engine polls it with `cfg_get` once a second. Pick keys by counting code references to the key string (lui/addiu pairs): `SYS_RM_IP` and `SYS_RM_PORT` have none, `UPNP_*` are used by a UPnP thread.
+
+
+## Copy Registers From, long job text (2026-12-16)
+
+* **Link in the job text, not a copy.** `G<first>,<count>,<every>,<slave>,...` after the jobs; `load()` in `src/modbus.c` hands each slave to `job_copy_dev` (`src/jobs.h`), which adds the read jobs `first .. first+count-1` again for that slave and sets `mjob.src = source job + 1` (the byte sits in the old padding, the struct stays 28 bytes). `job_pack` and `vals_page` (`src/uipage.c`) print `src` as the register id when it is set, so a follower sends the source's register id under its own unit id (the Rebus rule; the Node-RED registry keys `regId:unitId`). Refused, all or nothing: a follower of a follower, unit id outside 1-247 or equal to the source's, a unit that already follows that job, no room in the table.
+* **`cfg_get` has no length argument.** It copies whatever the stock store holds, so a stack `char cfg[85]` is only safe for short settings. The job text goes to a heap block (`fw_malloc(CFGMAX)`, 600 bytes, in `init.c` and `modbus_run`). Do this before raising the 80-character limit of `M2M_MODPOLLT`: a longer saved value would overflow the old buffers at the next boot (the boot-loop risk).
+* **What is NOT done:** a separate flash area for the text (needs a flash-write path that runs from RAM, only provable on the board) and the shared definition pool of Rebus (`_defPool`/`_valuePool`). The follower's definition is copied into the 28-byte job.
+* Job table is 200 jobs (`JOBS_MAX`): `got` (values seen since the last packet) is sized from it, the packet buffer is 12 bytes a job, `vals.html` 36 bytes a job (`struct gw`, heap).

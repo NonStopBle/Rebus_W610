@@ -81,7 +81,7 @@ Image: `build/wpa3_full_patch.img`. Code layout and the serial tap: `docs/MODBUS
 1. [X] Host job engine `src/jobs.h`, tests `tests/test_jobs.c`, `tests/test_modbus.c`: 64-job table, per-job intervals, request frames, reply checks, USR data types
 2. [X] Receive on the board: tap on the stock serial thread (`stub_rx`), timeout, CRC check
 3. [X] Job table on the board: scheduler, batch reads of neighbouring registers of one slave (seen on the slave: one read for two jobs)
-4. [X] Register linking ("Copy Registers From"): `L2,3` copies job 2 for slave 3
+4. [X] Register linking ("Copy Registers From"): `L2,3` copies job 2 for slave 3. [*] 2026-12-16: whole-device link `G0,14,,2,3,4` like Rebus (followers send the source's register ids under their own unit id), UI link + mirror + rules, 200 jobs; PC tests and jsdom pass, not flashed; text over 80 characters needs the stock setting measured (docs/MODBUS.md)
 5. [X] Aggregated USR packet to TCP 8899 (all jobs updated -> one packet, 94 packets in 45 s, none bad); not yet tried over UDP or the second socket
 6. [*] Jobs from the web page: the "Heartbeat Packet Data" box (80 characters, about 7 jobs) in Debug COM mode. Not yet: save to its own flash area, job page, live values, login
 7. [*] Write functions 05/06/0F/10, Unit ID per device, SINGLE/BATCH, Live tag, Transparent Package: built, PC tests and panel in Chrome pass; not flashed, not tried on the board (see docs/MODBUS.md). Parked by the user: MQTT, LoRaWAN, LoRa Mesh, AES-256
@@ -117,6 +117,12 @@ Concept: the USR way, fully. A single page that stays loaded; settings and live 
 7. [ ] Wi-Fi (station, WPA3), network and system settings have no page any more: decide how they are set (telnet `os` menu, or keep them in the USR page later). Keep a way back: SPI restore
 8. [ ] Must still pass: server insert offsets (378, 23281) are only needed by the old Application page and can go with it, but check what else the server writes into pages; boot loop check; `./build.sh`
 9. [*] USR-style cards on the stock Application page (CSS in `src/mb_ui.html`, built, not flashed; tmux `epg_ui` stopped 2026-12-15). The stock page stays on the old concept
+
+### Near the end (added 2026-12-15)
+
+10. [ ] One UI, not many pages: ship only the USR UI as `index.html` + one CSS + one JS (like the USR firmware) and drop the stock pages and their slots, to free flash and heap. First test every stock page's features in the USR UI (`tools/test/ui_real.js`, real board), list pages safe to drop, then remove them. Keep insert offsets, unpacked size and the 7.03T.90 boot-loop check.
+11. [ ] Web server hang: the server stops answering (ping works, port 80 and telnet accept but are silent) after parallel load; stock firmware has it too. 4 parallel requests to `vals.html` already fail. Find the cause (heap or sockets), fix it in our handlers, and make the UI send one request at a time. Test with the stepped load test up to 8 parallel.
+12. [ ] Real tests of Modbus configuration, polling and Copy Registers against `rtu_sim.py` (simulated slaves on /dev/ttyUSB0), driven through the real UI.
 
 ## Suggested order
 

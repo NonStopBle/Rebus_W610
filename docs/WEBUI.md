@@ -1,5 +1,8 @@
 # Web UI — Stock Server Reverse Engineering
 
+> **Status 2026-12-15:** section 7 below is read from the firmware (dumps/backup_good.bin) and is the truth. Where sections 1, 2, 4 and 5 disagree with it, section 7 wins: the slot labels in the table above were guessed from slot order, and Basic Auth / `admin:admin` is unconfirmed.
+> `src/webui/index.html` (3,976 bytes compressed) was tested in Chrome against `tools/test/fake_w610.py` (load, add job, Save stores `200 1,3,0,2,5;2,3,10,2,5`, no console errors). Not on the board yet.
+
 ## 1. How pages are stored
 
 ### Firmware image structure
@@ -301,3 +304,31 @@ each slot's `(offset, size)`.  The implementation will:
 - `dumps/backup_2026-12-14/web/do_cmd.html` — the POST endpoint page
 - `build/pages.txt` — per-slot (offset, size) table (41 slots)
 - `docs/firmware_skill.md` — comprehensive firmware modification techniques
+
+## 7. Name-to-slot code (read from the firmware 2026-12-15)
+
+Addresses are virtual addresses in the unpacked image (load 0x80000400, file offset = VA - 0x80000400).
+
+**File table** at 0x80217794: 28-byte entries, ends at a zero name pointer. Fields (words):
+`[0]` name string pointer, `[1]` page handler function, `[2]` compressed size, `[3]` flags (1 = LZMA page, 3 = LZMA script, 7 = image), `[4..5]` zero, `[6]` filled in at run time with the data offset.
+The word before the table (0x80217790) holds the data base, 0x801f3068 = image offset 0x1f2c68.
+
+**Where the data is:** there is no offset column. The data of an entry is `base + sum of the sizes of all entries before it`. So changing one size moves every later page. Rule for patches: keep each entry's size, or move bytes between neighbours so the sum stays (set one size to 0 and give it to the neighbour).
+
+**Lookup** `0x80009a8c` (called from 0x80009d60, the GET handler): walks the table, skips leading `/` of each entry name, compares with the request path (`EN/fast.html` style, full path) and adds up sizes on the way. No match falls to a not-found path.
+**Load** `0x800098c0`: reads the 13-byte LZMA header at the data offset, refuses an unpacked size above the limit at 0x80216250 (**133,120 bytes**), allocates, decompresses. All stock pages use props `5d 00 00 01 00` (lc3 lp0 pb2, dict 64 KB).
+**Serve** (0x80009d88): calls the handler `entry[1](ctx, page_buffer)`, then frees the buffer.
+
+**Handlers are the fixed offsets.** A handler outputs the page in pieces with `0x8000beac(ctx, page, start, length)` and puts live values between the pieces (`0x800159d0` writes an `addCfg` line, `0x80011d0c` writes a string). The 378 and 23281 of the application page are `li a3,378` and the like inside the handler 0x8000ea54. A static page has a three-instruction handler (utils.js, 0x800102dc):
+```
+move a2,zero ; j 0x8000beac ; li a3,<unpacked length>
+```
+Entries, sizes and unpacked sizes: /EN/ap.html 4372 (20897), /EN/app_config.html 6507 (45922, data 0x2024c1), /EN/fast.html 7537 (46302), /EN/hfwds.html 3836 (37626, data 0x206725), /EN/management.html 3826, /utils.js 4889 (15054, data 0x212ec8).
+
+### Plan for a separate `usr.html` (not applied)
+1. Pick an entry to give up. `/EN/hfwds.html` (WDS page, 3836) is the likely one; the USR page is 3,976 bytes, so it needs about 140 bytes trimmed (or `/EN/ap.html`, 4372, which fits but is a live page). `/EN/fast.html` carries the WPA3 patch, do not use it.
+2. Rename in place: overwrite the entry's name string with `/EN/usr.html` (12 characters, shorter than the old name; check that nothing else points at the old string).
+3. Overwrite the first 12 bytes of its handler with the static three-instruction stub above, length = unpacked size of the new page.
+4. Write the new LZMA stream (props `5d`, dict 65536, header size field = unpacked length) into the entry's data and pad with zeros to the old size. Sizes stay, so no other page moves.
+5. Check: `check_flash.py`, decompress every entry and compare with stock, and re-read the table. Boot-loop risk: patch only these bytes, keep the image size.
+The login question stays open: the stock Basic/auth check was not found in this walk, so confirm on the board that `/EN/usr.html` asks for it.

@@ -1,0 +1,2382 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AEI Adapter Configuration</title>
+    <style>
+        :root {
+            /* Formal Dark Palette */
+            --bg-body: #121212;
+            --bg-sidebar: #1E1E1E;
+            --bg-panel: #252525;
+            --bg-input: #2C2C2C;
+            --text-primary: #E0E0E0;
+            --text-secondary: #B0B0B0;
+            --accent-color: #3A8EBA;
+            --accent-hover: #2F7AA1;
+            --border-color: #383838;
+            --danger-color: #D32F2F;
+            --success-color: #388E3C;
+            --warning-color: #FFC107;
+            --radius: 2px;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        body {
+            background-color: var(--bg-body);
+            color: var(--text-primary);
+            display: flex;
+            height: 100vh;
+            overflow: hidden;
+            font-size: 13px;
+        }
+
+        /* Sidebar */
+        .sidebar {
+            width: 260px;
+            background-color: var(--bg-sidebar);
+            display: flex;
+            flex-direction: column;
+            border-right: 1px solid var(--border-color);
+        }
+
+        .brand {
+            padding: 20px;
+            font-size: 16px;
+            font-weight: 600;
+            color: var(--text-primary);
+            border-bottom: 1px solid var(--border-color);
+            background: #181818;
+            letter-spacing: 0.5px;
+        }
+
+        .nav-links {
+            flex: 1;
+            padding-top: 10px;
+            overflow-y: auto;
+        }
+
+        .nav-item {
+            padding: 12px 25px;
+            cursor: pointer;
+            color: var(--text-secondary);
+            transition: 0.2s;
+            border-left: 3px solid transparent;
+        }
+
+        .nav-item:hover {
+            background-color: #2A2A2A;
+            color: var(--text-primary);
+        }
+
+        .nav-item.active {
+            background-color: #2A2A2A;
+            color: var(--text-primary);
+            border-left-color: var(--accent-color);
+        }
+
+        /* Diagnostics */
+        .diagnostics-panel {
+            padding: 20px;
+            background-color: #181818;
+            border-top: 1px solid var(--border-color);
+            font-size: 11px;
+        }
+
+        .diag-row {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 6px;
+            color: var(--text-secondary);
+        }
+
+        .diag-val {
+            color: var(--accent-color);
+            font-family: monospace;
+        }
+
+        /* Main Content */
+        .main-content {
+            flex: 1;
+            padding: 30px;
+            overflow-y: auto;
+            background-color: var(--bg-body);
+        }
+
+        .section {
+            display: none;
+        }
+
+        .section.active {
+            display: block;
+            animation: fadeIn 0.2s ease-out;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0.95;
+                transform: translateY(5px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        /* Panels */
+        .panel {
+            background-color: var(--bg-panel);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius);
+            padding: 25px;
+            margin-bottom: 25px;
+        }
+
+        .panel-header {
+            font-size: 14px;
+            font-weight: 600;
+            text-transform: uppercase;
+            color: var(--text-primary);
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 12px;
+            margin-bottom: 20px;
+            letter-spacing: 0.5px;
+
+            /* Flexbox for Status Indicator */
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .status-indicator {
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            opacity: 0;
+            transition: opacity 0.3s ease;
+        }
+
+        .status-saving {
+            color: var(--warning-color);
+            opacity: 1;
+        }
+
+        .status-saved {
+            color: var(--success-color);
+            opacity: 1;
+        }
+
+        /* ── Persistent effect badges ─────────────────────────────── */
+        .effect-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+            text-transform: uppercase;
+            padding: 3px 10px 3px 8px;
+            border-radius: 3px;
+            margin-left: 10px;
+            opacity: 0;
+            transition: opacity 0.4s ease;
+            pointer-events: none;
+            white-space: nowrap;
+            vertical-align: middle;
+        }
+        .effect-badge.show { opacity: 1; }
+
+        /* Live — green pulsing dot: change is active right now */
+        .badge-live {
+            color: #4cff91;
+            background: rgba(76,255,145,0.08);
+            border: 1px solid rgba(76,255,145,0.28);
+        }
+        .badge-live::before {
+            content: '';
+            display: inline-block;
+            width: 7px; height: 7px;
+            border-radius: 50%;
+            background: #4cff91;
+            box-shadow: 0 0 6px #4cff91;
+            animation: pulse-live 1.8s ease-in-out infinite;
+            flex-shrink: 0;
+        }
+        @keyframes pulse-live {
+            0%,100% { opacity:1; transform:scale(1); }
+            50%      { opacity:0.35; transform:scale(0.65); }
+        }
+
+        /* Reconnect — amber: active after WiFi reconnects (~5 s) */
+        .badge-reconnect {
+            color: #ffb347;
+            background: rgba(255,179,71,0.08);
+            border: 1px solid rgba(255,179,71,0.30);
+        }
+        .badge-reconnect::before {
+            content: '⟳';
+            font-size: 13px;
+            line-height: 1;
+            flex-shrink: 0;
+        }
+
+        /* Restart — red spinner: needs full device reboot */
+        .badge-restart {
+            color: #ff5c5c;
+            background: rgba(255,92,92,0.08);
+            border: 1px solid rgba(255,92,92,0.30);
+        }
+        .badge-restart::before {
+            content: '';
+            display: inline-block;
+            width: 8px; height: 8px;
+            border: 1.5px solid #ff5c5c;
+            border-radius: 50%;
+            border-top-color: transparent;
+            animation: spin-restart 0.9s linear infinite;
+            flex-shrink: 0;
+        }
+        @keyframes spin-restart {
+            to { transform: rotate(360deg); }
+        }
+
+        .sub-header {
+            font-size: 12px;
+            font-weight: 700;
+            color: var(--accent-color);
+            margin-top: 15px;
+            margin-bottom: 15px;
+            text-transform: uppercase;
+            border-bottom: 1px dashed #444;
+            padding-bottom: 5px;
+        }
+
+        /* Forms */
+        .form-group {
+            display: flex;
+            align-items: center;
+            margin-bottom: 15px;
+        }
+
+        .label {
+            width: 180px;
+            font-size: 12px;
+            font-weight: 500;
+            color: var(--text-secondary);
+        }
+
+        input,
+        select {
+            flex: 1;
+            max-width: 400px;
+            padding: 8px 12px;
+            border-radius: var(--radius);
+            border: 1px solid var(--border-color);
+            background-color: var(--bg-input);
+            color: var(--text-primary);
+            font-size: 12px;
+            outline: none;
+            transition: border-color 0.2s, background-color 0.2s;
+        }
+
+        input:focus,
+        select:focus {
+            border-color: var(--accent-color);
+        }
+
+        /* Disabled Input Style */
+        input:disabled,
+        select:disabled {
+            background-color: #222;
+            color: #555;
+            border-color: #333;
+            cursor: not-allowed;
+        }
+
+        /* Buttons */
+        .btn-group {
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+            margin-top: 25px;
+            padding-top: 15px;
+            border-top: 1px solid var(--border-color);
+        }
+
+        .btn {
+            padding: 8px 20px;
+            border-radius: var(--radius);
+            border: none;
+            cursor: pointer;
+            font-size: 11px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .btn-primary {
+            background-color: var(--accent-color);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            background-color: var(--accent-hover);
+        }
+
+        .btn-secondary {
+            background-color: #444;
+            color: white;
+        }
+
+        .btn-secondary:hover {
+            background-color: #555;
+        }
+
+        .btn-danger {
+            background-color: transparent;
+            border: 1px solid var(--danger-color);
+            color: var(--danger-color);
+        }
+
+        .btn-danger:hover {
+            background-color: rgba(211, 47, 47, 0.1);
+        }
+
+        /* Device Card */
+        .device-card {
+            background-color: #2A2A2A;
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius);
+            margin-bottom: 20px;
+            overflow: hidden;
+        }
+
+        .device-header-row {
+            display: flex;
+            align-items: center;
+            background-color: #333;
+            padding: 10px 15px;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .device-name-input {
+            background: transparent;
+            border: none;
+            border-bottom: 1px solid #555;
+            color: white;
+            font-weight: 600;
+            width: 200px;
+            margin-right: 20px;
+        }
+
+        .device-id-input {
+            background: transparent;
+            border: none;
+            border-bottom: 1px solid #555;
+            color: var(--accent-color);
+            font-weight: 600;
+            width: 70px;
+            margin-right: 15px;
+            text-align: center;
+        }
+
+        /* Error state for duplicate ID */
+        .device-id-input.input-error {
+            border-bottom-color: var(--danger-color) !important;
+            color: var(--danger-color) !important;
+        }
+
+        .device-name-input:focus,
+        .device-id-input:focus {
+            border-bottom-color: var(--accent-color);
+        }
+
+        .device-meta {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-left: auto;
+        }
+
+        /* Batch Settings Row */
+        .batch-settings-row {
+            display: flex;
+            align-items: center;
+            background-color: #202020;
+            padding: 8px 15px;
+            border-bottom: 1px dashed #444;
+            gap: 15px;
+        }
+
+        .batch-input-group {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .batch-input-group label {
+            color: var(--accent-color);
+            font-size: 11px;
+            font-weight: 600;
+            text-transform: uppercase;
+        }
+
+        .batch-input-group input,
+        .batch-input-group select {
+            padding: 2px 5px;
+            font-size: 11px;
+            height: 24px;
+        }
+
+        /* Tables */
+        .table-wrapper {
+            width: 100%;
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 12px;
+        }
+
+        th {
+            text-align: left;
+            padding: 8px 10px;
+            background-color: #222;
+            color: var(--text-secondary);
+            font-weight: 600;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        td {
+            padding: 6px 10px;
+            border-bottom: 1px solid #333;
+            background-color: #2A2A2A;
+        }
+
+        td input,
+        td select {
+            width: 100%;
+            background: transparent;
+            border: none;
+            padding: 4px;
+        }
+
+        td input:focus,
+        td select:focus {
+            background: #222;
+        }
+
+        /* Unique Register ID Input Style */
+        .reg-id-input {
+            color: #FFC107;
+            /* Amber color to distinguish from values */
+            font-weight: bold;
+            text-align: center;
+        }
+
+        /* Error style for duplicate register IDs */
+        .reg-id-input.input-error {
+            color: var(--danger-color) !important;
+            border-bottom: 1px solid var(--danger-color) !important;
+        }
+
+        /* Action buttons in table */
+        .action-btn {
+            background: none;
+            border: none;
+            cursor: pointer;
+            padding: 4px;
+            color: #666;
+            transition: color 0.2s;
+        }
+
+        .action-btn:hover {
+            color: #fff;
+        }
+
+        .action-btn.del:hover {
+            color: var(--danger-color);
+        }
+
+        /* Test Grid */
+        .test-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+            gap: 15px;
+            margin-bottom: 15px;
+        }
+
+        .test-input-col {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        .test-input-col label {
+            font-size: 11px;
+            color: var(--text-secondary);
+        }
+
+        /* Serial Monitor UI */
+        .serial-monitor {
+            width: 100%;
+            height: 200px;
+            background-color: #0d0d0d;
+            border: 1px solid #333;
+            border-radius: var(--radius);
+            padding: 10px;
+            font-family: 'Consolas', 'Courier New', monospace;
+            font-size: 12px;
+            color: #0f0;
+            overflow-y: auto;
+            resize: vertical;
+            margin-bottom: 15px;
+        }
+
+        .serial-monitor:focus {
+            outline: 1px solid var(--accent-color);
+        }
+
+        /* Modal */
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.7);
+            z-index: 1000;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .modal-content {
+            background: var(--bg-panel);
+            width: 450px;
+            max-height: 80vh;
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius);
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+        }
+
+        .modal-header {
+            padding: 15px;
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .modal-close-btn {
+            cursor: pointer;
+            font-size: 18px;
+            color: var(--text-secondary);
+        }
+
+        .modal-close-btn:hover {
+            color: var(--text-primary);
+        }
+
+        .modal-filter-bar {
+            padding: 10px 15px;
+            background: #222;
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+
+        .modal-filter-bar select {
+            height: 28px;
+            padding: 0 10px;
+            font-size: 11px;
+        }
+
+        .refresh-btn {
+            background-color: var(--accent-color);
+            color: white;
+            border: none;
+            border-radius: var(--radius);
+            padding: 0 12px;
+            height: 28px;
+            font-size: 11px;
+            font-weight: 600;
+            cursor: pointer;
+            margin-left: auto;
+            text-transform: uppercase;
+        }
+
+        .refresh-btn:hover {
+            background-color: var(--accent-hover);
+        }
+
+        .modal-body {
+            overflow-y: auto;
+            flex: 1;
+            padding: 0;
+        }
+
+        .wifi-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 12px 15px;
+            border-bottom: 1px solid #333;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        .wifi-item:hover {
+            background-color: var(--accent-color);
+        }
+
+        .wifi-item:hover .wifi-name,
+        .wifi-item:hover .wifi-details {
+            color: #fff;
+        }
+
+        .wifi-name {
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .wifi-details {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            font-size: 11px;
+            color: var(--text-secondary);
+        }
+
+        .wifi-icon {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+
+        /* ===========================
+    AUTH LOGIN OVERLAY (SAFE)
+    =========================== */
+        .auth-overlay {
+            position: fixed;
+            inset: 0;
+            background: #0b0b0b;
+            z-index: 99999;
+            display: none;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .auth-card {
+            width: 360px;
+            background: #1e1e1e;
+            border: 1px solid #333;
+            padding: 30px;
+            box-shadow: 0 0 40px rgba(0, 0, 0, 0.7);
+        }
+
+        .auth-title {
+            font-size: 16px;
+            font-weight: 600;
+            text-align: center;
+            margin-bottom: 25px;
+            letter-spacing: 1px;
+        }
+
+        .auth-group {
+            display: flex;
+            flex-direction: column;
+            margin-bottom: 15px;
+        }
+
+        .auth-group label {
+            font-size: 11px;
+            color: #aaa;
+            margin-bottom: 5px;
+        }
+
+        .auth-group input {
+            padding: 10px;
+            background: #2c2c2c;
+            border: 1px solid #444;
+            color: #fff;
+        }
+
+        .auth-group input:focus {
+            outline: none;
+            border-color: var(--accent-color);
+        }
+
+        .auth-btn {
+            width: 100%;
+            margin-top: 15px;
+            padding: 10px;
+            background: var(--accent-color);
+            border: none;
+            color: #fff;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .auth-btn:hover {
+            background: var(--accent-hover);
+        }
+
+        .auth-error {
+            color: #ff5252;
+            font-size: 11px;
+            text-align: center;
+            min-height: 14px;
+        }
+
+        /* Password saved indicator badge */
+        .pass-saved-badge {
+            display: none;
+            margin-left: 8px;
+            font-size: 10px;
+            font-weight: 700;
+            color: #4CAF50;
+            background: rgba(76,175,80,0.12);
+            border: 1px solid rgba(76,175,80,0.4);
+            border-radius: 3px;
+            padding: 2px 7px;
+            letter-spacing: 0.3px;
+            white-space: nowrap;
+        }
+
+        /* Visual cue on saved password input */
+        input.pass-is-saved {
+            border-left: 3px solid #4CAF50;
+        }
+
+        /* Show/hide password toggle button */
+        .eye-btn {
+            background: rgba(255,255,255,0.07);
+            border: 1px solid rgba(255,255,255,0.15);
+            border-radius: 4px;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            margin-left: 4px;
+            padding: 0;
+            width: 30px;
+            height: 26px;
+            vertical-align: middle;
+            transition: background 0.15s;
+            position: relative;
+            flex-shrink: 0;
+        }
+        .eye-btn:hover {
+            background: rgba(255,255,255,0.18);
+        }
+        /* Eye icon — drawn with box-shadow + border-radius */
+        .eye-btn .eye-icon {
+            position: relative;
+            width: 16px;
+            height: 10px;
+            display: block;
+        }
+        /* Outer eye shape */
+        .eye-btn .eye-icon::before {
+            content: '';
+            position: absolute;
+            top: 0; left: 0;
+            width: 16px;
+            height: 10px;
+            border: 1.5px solid #aaa;
+            border-radius: 80% 80% 80% 80% / 100% 100% 100% 100%;
+            box-sizing: border-box;
+            transition: border-color 0.15s;
+        }
+        /* Pupil */
+        .eye-btn .eye-icon::after {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 5px;
+            height: 5px;
+            background: #aaa;
+            border-radius: 50%;
+            transition: background 0.15s;
+        }
+        .eye-btn:hover .eye-icon::before { border-color: #fff; }
+        .eye-btn:hover .eye-icon::after  { background: #fff; }
+
+        /* Strikethrough line when password is visible (hidden state) */
+        .eye-btn.eye-open .eye-icon::before {
+            border-color: #6cf;
+        }
+        .eye-btn.eye-open .eye-icon::after {
+            background: #6cf;
+        }
+        /* Slash line over the eye when visible */
+        .eye-btn.eye-open .eye-icon .eye-slash {
+            display: block;
+        }
+        .eye-btn .eye-icon .eye-slash {
+            display: none;
+            position: absolute;
+            top: 50%;
+            left: -1px;
+            width: 18px;
+            height: 1.5px;
+            background: #aaa;
+            transform: translateY(-50%) rotate(-35deg);
+            border-radius: 1px;
+            transition: background 0.15s;
+        }
+        .eye-btn.eye-open .eye-icon .eye-slash {
+            display: block;
+            background: #6cf;
+        }
+
+        /* Unsaved changes indicator */
+        .dirty-indicator {
+            font-size: 10px;
+            font-weight: 700;
+            color: var(--warning-color);
+            opacity: 0;
+            transition: opacity 0.3s;
+            letter-spacing: 0.3px;
+        }
+        .help-btn {
+            display: none;
+            width: 18px;
+            height: 18px;
+            min-width: 18px;
+            border-radius: 50%;
+            background-color: var(--accent-color);
+            color: #fff;
+            border: none;
+            font-size: 11px;
+            font-weight: 700;
+            line-height: 18px;
+            text-align: center;
+            padding: 0;
+            margin-left: 8px;
+            cursor: pointer;
+        }
+
+        .help-btn:hover {
+            background-color: var(--accent-hover);
+        }
+
+        /* ── Aggregated Data Packet help modal — flat industrial-gateway
+           panel styling, reusing this project's own tokens (--bg-panel /
+           --accent-color / --border-color / --radius) instead of a
+           generic glossy card. ── */
+        .help-modal-content {
+            width: 460px;
+            max-height: 76vh;
+            border-radius: var(--radius);
+            border: 1px solid var(--border-color);
+            background: var(--bg-panel);
+        }
+
+        .help-modal-header {
+            padding: 12px 15px;
+            border-bottom: 1px solid var(--border-color);
+            background: #1c1c1c;
+        }
+
+        .help-modal-title {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .help-modal-icon {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 22px;
+            height: 22px;
+            min-width: 22px;
+            border-radius: var(--radius);
+            border: 1px solid var(--accent-color);
+            color: var(--accent-color);
+            font-size: 11px;
+            font-weight: 700;
+            font-family: "Consolas", "Menlo", monospace;
+        }
+
+        .help-modal-title-main {
+            font-size: 13px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: var(--text-primary);
+        }
+
+        .help-modal-title-sub {
+            font-size: 10px;
+            font-weight: 500;
+            color: var(--text-secondary);
+            margin-top: 1px;
+            letter-spacing: 0.2px;
+        }
+
+        .help-modal-header .modal-close-btn {
+            font-size: 18px;
+        }
+
+        .help-modal-desc {
+            margin: 14px 15px 0;
+            padding: 10px 12px;
+            border-left: 2px solid var(--accent-color);
+            background: var(--bg-input);
+            color: var(--text-secondary);
+            font-size: 11px;
+            line-height: 1.5;
+            max-height: 92px;
+            overflow-y: auto;
+        }
+
+        .help-modal-desc code {
+            background: rgba(255, 255, 255, 0.06);
+            color: var(--accent-color);
+            padding: 1px 4px;
+            font-family: "Consolas", "Menlo", monospace;
+        }
+
+        .help-modal-code-wrap {
+            position: relative;
+            margin: 14px 15px 15px;
+            border: 1px solid var(--border-color);
+        }
+
+        .help-modal-code-titlebar {
+            display: flex;
+            align-items: center;
+            padding: 6px 10px;
+            background: #1c1c1c;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .help-modal-code-filename {
+            font-size: 10px;
+            font-weight: 700;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            font-family: "Consolas", "Menlo", monospace;
+        }
+
+        .help-modal-tabs {
+            display: flex;
+            gap: 2px;
+        }
+
+        .help-modal-tab {
+            background: transparent;
+            border: none;
+            border-bottom: 2px solid transparent;
+            color: var(--text-secondary);
+            font-size: 10px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            font-family: "Consolas", "Menlo", monospace;
+            padding: 6px 10px;
+            cursor: pointer;
+            transition: color 0.15s ease, border-color 0.15s ease;
+        }
+
+        .help-modal-tab:hover {
+            color: var(--text-primary);
+        }
+
+        .help-modal-tab.active {
+            color: var(--accent-color);
+            border-bottom-color: var(--accent-color);
+        }
+
+        .help-modal-copy-btn {
+            margin-left: auto;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            background-color: transparent;
+            color: var(--text-secondary);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius);
+            padding: 3px 9px;
+            font-size: 10px;
+            font-weight: 600;
+            cursor: pointer;
+            text-transform: uppercase;
+            letter-spacing: 0.3px;
+            transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+        }
+
+        .help-modal-copy-btn:hover {
+            background-color: var(--accent-color);
+            color: #fff;
+            border-color: var(--accent-color);
+        }
+
+        .help-modal-copy-btn.copied {
+            background-color: var(--success-color);
+            color: #fff;
+            border-color: var(--success-color);
+        }
+
+        .help-modal-code {
+            margin: 0;
+            padding: 12px 14px;
+            background: #181818;
+            color: #d0d0d0;
+            font-family: "Consolas", "Menlo", monospace;
+            font-size: 10.5px;
+            line-height: 1.55;
+            white-space: pre;
+            overflow: auto;
+            max-height: 38vh;
+        }
+
+        .help-modal-code::-webkit-scrollbar,
+        .help-modal-desc::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+
+        .help-modal-code::-webkit-scrollbar-thumb,
+        .help-modal-desc::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.12);
+            border-radius: 8px;
+        }
+
+        .help-modal-code::-webkit-scrollbar-thumb:hover,
+        .help-modal-desc::-webkit-scrollbar-thumb:hover {
+            background: rgba(255, 255, 255, 0.2);
+        }
+
+
+        /* Field description hint (as in the Rebus UI) */
+        .field-desc {
+            font-size: 11px;
+            color: var(--text-secondary);
+            padding-left: 180px;
+            margin-top: -10px;
+            margin-bottom: 12px;
+            line-height: 1.4;
+            opacity: 0.75;
+            font-style: italic;
+        }
+    </style>
+</head>
+
+<body>
+
+    <!-- AUTH LOGIN OVERLAY -->
+    <div id="auth-overlay" class="auth-overlay">
+        <div class="auth-card">
+            <div class="auth-title">AEI ADAPTER LOGIN</div>
+
+            <div class="auth-group">
+                <label>Username</label>
+                <input type="text" id="auth-user" placeholder="Username">
+            </div>
+
+            <div class="auth-group">
+                <label>Password</label>
+                <input type="password" id="auth-pass" placeholder="Password">
+            </div>
+
+            <div id="auth-error" class="auth-error"></div>
+
+            <button class="auth-btn" onclick="authLogin()">LOGIN</button>
+        </div>
+    </div>
+
+
+    <div class="sidebar">
+        <div class="brand">/ AEI ADAPTER</div>
+        <div class="nav-links">
+            <div class="nav-item active" onclick="showSection('quick')">Quick Configuration</div>
+            <div class="nav-item" onclick="showSection('network')">Network Settings</div>
+            <div class="nav-item" onclick="showSection('communication')">Communication Settings</div>
+            <div class="nav-item" onclick="showSection('application')">Application Settings</div>
+            <div class="nav-item" onclick="showSection('device')">Device Settings</div>
+            <div class="nav-item" onclick="logout()">Logout</div>
+        </div>
+        <div class="diagnostics-panel">
+            <div style="font-weight:600; margin-bottom:10px; color:#fff;">SYSTEM STATUS</div>
+            <div class="diag-row"><span>WebSocket</span><span class="diag-val" id="d-ws" style="color:var(--danger-color);">Disconnected</span></div>
+            <div class="diag-row"><span>WiFi</span><span class="diag-val" id="d-wifi" style="color:var(--danger-color);">–</span></div>
+            <div class="diag-row"><span>Signal RSSI</span><span class="diag-val" id="d-rssi">– dBm</span></div>
+            <div class="diag-row"><span>Round Trip</span><span class="diag-val" id="d-rtt">– ms</span></div>
+            <div class="diag-row"><span>Free Heap</span><span class="diag-val" id="d-heap">– KB</span></div>
+            <div class="diag-row"><span>Uptime</span><span class="diag-val" id="d-uptime">–</span></div>
+            <div class="diag-row"><span>SPIFFS Used</span><span class="diag-val" id="d-spiffs">–%</span></div>
+        </div>
+    </div>
+
+    <div class="main-content">
+
+        <div id="quick" class="section active">
+            <div class="panel">
+                <div class="panel-header">Network Configuration (Wireless)
+                    <span id="dirty_net_quick" class="dirty-indicator">● UNSAVED</span>
+                    <span id="status_quick" class="status-indicator"></span><span id="badge_quick" class="effect-badge badge-restart">Restart Required</span>
+                </div>
+
+                <div class="form-group">
+                    <div class="label">Interface :</div>
+                    <select id="q_interface" onchange="syncConfig('interface', this.value)">
+                        <option value="WIFI">WiFi</option>
+                        <option value="LORAWAN">LoRaWAN</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <div class="label">Mode :</div>
+                    <select id="q_mode" onchange="syncConfig('mode', this.value)">
+                        <option value="AP_STA">AP+STA</option>
+                        <option value="AP">AP</option>
+                        <option value="STA" selected>STA</option>
+                    </select>
+                </div>
+
+                <div id="q_block_sta" style="display:block;">
+                    <div class="sub-header">Station (Client) Settings</div>
+                    <div class="form-group">
+                        <div class="label">Status :</div>
+                        <input type="text" id="q_sta_status" value="Connected" readonly
+                            style="color:var(--success-color);">
+                    </div>
+
+                    <div class="form-group">
+                        <div class="label">STA SSID :</div>
+                        <input type="text" id="q_sta_ssid" value="WLAN-IoT"
+                            oninput="syncConfig('sta_ssid', this.value)">
+                        <button class="btn btn-secondary scan-btn" style="margin-left:10px;"
+                            onclick="scanWifi('quick')">SCAN</button>
+                    </div>
+                    <div class="form-group">
+                        <div class="label">STA BSSID :</div>
+                        <input type="text" id="q_sta_bssid"
+                            placeholder="AA:BB:CC:DD:EE:FF (optional)"
+                            maxlength="17" style="font-family:monospace;"
+                            oninput="syncConfig('sta_bssid', this.value); markDirty('net_quick')">
+                    </div>
+                    <div class="form-group">
+                        <div class="label">Security Type :</div>
+                        <select id="q_sta_sec" onchange="syncConfig('sta_sec', this.value)">
+                            <option value="WPA3_SAE">WPA3 SAE</option>
+                            <option value="WPA3_WPA2_MIXED">WPA3/WPA2 Mixed</option>
+                            <option value="WPA2_PSK">WPA2 PSK</option>
+                            <option value="WPA_PSK">WPA PSK</option>
+                            <option value="OPEN">Open</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <div class="label">STA Password :</div>
+                        <input type="password" id="q_sta_pass" oninput="syncConfig('sta_pass', this.value)">
+                        <button type="button" class="eye-btn" onclick="togglePassVis('q_sta_pass',this)" title="Show password"><span class="eye-icon"><span class="eye-slash"></span></span></button>
+                        <span id="q_sta_pass_ind" class="pass-saved-badge">🔒 SAVED</span>
+                    </div>
+                    <div class="form-group">
+                        <div class="label">DHCP Mode :</div>
+                        <select id="q_sta_dhcp" onchange="syncConfig('sta_dhcp', this.value)">
+                            <option value="DYNAMIC">DYNAMIC</option>
+                            <option value="STATIC">STATIC</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <div class="label">STA IP Address :</div>
+                        <input type="text" id="q_sta_ip" value="192.168.1.115"
+                            oninput="syncConfig('sta_ip', this.value)">
+                    </div>
+                    <div class="form-group">
+                        <div class="label">STA Subnet Mask :</div>
+                        <input type="text" id="q_sta_mask" value="255.255.255.0"
+                            oninput="syncConfig('sta_mask', this.value)">
+                    </div>
+                    <div class="form-group">
+                        <div class="label">STA Gateway :</div>
+                        <input type="text" id="q_sta_gate" value="192.168.1.1"
+                            oninput="syncConfig('sta_gate', this.value)">
+                    </div>
+                    <div class="form-group">
+                        <div class="label">STA DNS :</div>
+                        <input type="text" id="q_sta_dns" value="8.8.8.8" oninput="syncConfig('sta_dns', this.value)">
+                    </div>
+                </div>
+
+                <div id="q_block_ap" style="display:none;">
+                    <div class="sub-header">Access Point (Host) Settings</div>
+                    <div class="form-group">
+                        <div class="label">AP SSID :</div>
+                        <input type="text" id="q_ap_ssid" value="AEI-Adapter-AP"
+                            oninput="syncConfig('ap_ssid', this.value)">
+                    </div>
+                    <div class="form-group">
+                        <div class="label">AP Security :</div>
+                        <select id="q_ap_sec" onchange="syncConfig('ap_sec', this.value)">
+                            <option value="WPA3_SAE">WPA3 SAE</option>
+                            <option value="WPA3_WPA2_MIXED">WPA3/WPA2 Mixed</option>
+                            <option value="WPA2_PSK">WPA2 PSK</option>
+                            <option value="WPA_PSK">WPA PSK</option>
+                            <option value="OPEN">Open</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <div class="label">AP Password :</div>
+                        <input type="password" id="q_ap_pass" oninput="syncConfig('ap_pass', this.value)">
+                        <button type="button" class="eye-btn" onclick="togglePassVis('q_ap_pass',this)" title="Show password"><span class="eye-icon"><span class="eye-slash"></span></span></button>
+                        <span id="q_ap_pass_ind" class="pass-saved-badge">🔒 SAVED</span>
+                    </div>
+                    <div class="form-group">
+                        <div class="label">AP DHCP Mode :</div>
+                        <select id="q_ap_dhcp" onchange="syncConfig('ap_dhcp', this.value)">
+                            <option value="DYNAMIC">DYNAMIC</option>
+                            <option value="STATIC">STATIC</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <div class="label">AP Channel :</div>
+                        <select id="q_ap_channel" onchange="syncConfig('ap_channel', this.value)">
+                            <option value="1">1</option>
+                            <option value="2">2</option>
+                            <option value="3">3</option>
+                            <option value="4">4</option>
+                            <option value="5">5</option>
+                            <option value="6" selected>6</option>
+                            <option value="7">7</option>
+                            <option value="8">8</option>
+                            <option value="9">9</option>
+                            <option value="10">10</option>
+                            <option value="11">11</option>
+                            <option value="12">12</option>
+                            <option value="13">13</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <div class="label">AP IP Address :</div>
+                        <input type="text" id="q_ap_ip" value="192.168.4.1" oninput="syncConfig('ap_ip', this.value)">
+                    </div>
+                    <div class="form-group">
+                        <div class="label">AP Subnet Mask :</div>
+                        <input type="text" id="q_ap_mask" value="255.255.255.0"
+                            oninput="syncConfig('ap_mask', this.value)">
+                    </div>
+                    <div class="form-group">
+                        <div class="label">AP Gateway :</div>
+                        <input type="text" id="q_ap_gate" value="192.168.4.1" oninput="syncConfig('ap_gate', this.value)">
+                    </div>
+                    <div class="form-group">
+                        <div class="label">AP DNS :</div>
+                        <input type="text" id="q_ap_dns" value="8.8.8.8" oninput="syncConfig('ap_dns', this.value)">
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <div class="label">Power Save :</div>
+                    <select id="q_power_save" onchange="syncConfig('power_save', this.value)">
+                        <option value="NO">NO</option>
+                        <option value="YES">YES</option>
+                    </select>
+                </div>
+
+                <div class="btn-group">
+                    <button class="btn btn-secondary" onclick="loadNetConfig()">DEFAULT</button>
+                    <button class="btn btn-primary" onclick="saveConfig('quick')">APPLY</button>
+                </div>
+            </div>
+
+            <div class="panel">
+                <div class="panel-header">
+                    Low Level Communication Configuration
+                    <span id="dirty_comm_low" class="dirty-indicator">● UNSAVED</span>
+                    <span id="status_quick_comm_low" class="status-indicator"></span><span id="badge_quick_comm_low" class="effect-badge badge-restart">Restart Required</span>
+                </div>
+                <div class="form-group">
+                    <div class="label">Interface Inbound :</div>
+                    <select id="q_c_iface" onchange="syncLowLevel('iface', this.value)">
+                        <option value="RS232_RS485">RS232/RS485</option>
+                        <option value="CANBUS">CANBUS</option>
+                        <option value="SPI">SPI</option>
+                        <option value="I2C">I2C</option>
+                        <option value="ALL">ALL</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <div class="label">Baudrate :</div>
+                    <select id="q_c_baud" onchange="syncLowLevel('baud', this.value)">
+                        <option value="115200">115200</option>
+                        <option value="9600">9600</option>
+                        <option value="19200">19200</option>
+                        <option value="38400">38400</option>
+                        <option value="57600">57600</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <div class="label">Data Bits :</div>
+                    <select id="q_c_data" onchange="syncLowLevel('data', this.value)">
+                        <option value="8">8</option>
+                        <option value="7">7</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <div class="label">Parity Bits :</div>
+                    <select id="q_c_parity" onchange="syncLowLevel('parity', this.value)">
+                        <option value="NONE">NONE</option>
+                        <option value="EVEN">EVEN</option>
+                        <option value="ODD">ODD</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <div class="label">Stop Bits :</div>
+                    <select id="q_c_stop" onchange="syncLowLevel('stop', this.value)">
+                        <option value="1">1</option>
+                        <option value="2">2</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <div class="label">RS485 Mode :</div>
+                    <select id="q_c_rs485" onchange="syncLowLevel('rs485', this.value)">
+                        <option value="NO">NO</option>
+                        <option value="YES">YES</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <div class="label">RS485 Auto Dir :</div>
+                    <select id="q_c_rs485_auto" onchange="syncLowLevel('rs485_auto', this.value)">
+                        <option value="YES">YES</option>
+                        <option value="NO">NO</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <div class="label">Flow Control :</div>
+                    <select id="q_c_flow" onchange="syncLowLevel('flow', this.value)">
+                        <option value="NONE">NONE</option>
+                        <option value="RTS_CTS">RTS/CTS</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <div class="label">Protocol Bridge :</div>
+                    <select id="q_c_proto" onchange="syncLowLevel('proto', this.value)">
+                        <option value="TRANSPARENT">TRANSPARENT</option>
+                        <option value="MODBUS_RTU_TCP">MODBUS RTU &lt;-&gt; MODBUS TCP</option>
+                        <option value="APPLICATION">APPLICATION (POLLING)</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <div class="label">Polling :</div>
+                    <select id="q_c_polling" onchange="syncLowLevel('polling', this.value)">
+                        <option value="NO">NO (OFF)</option>
+                        <option value="YES">YES (ON)</option>
+                    </select>
+                </div>
+                <div class="btn-group">
+                    <button class="btn btn-secondary" onclick="loadUartConfig()">DEFAULT</button>
+                    <button class="btn btn-primary" onclick="saveConfig('comm_low')">APPLY</button>
+                </div>
+            </div>
+
+            <div class="panel">
+                <div class="panel-header">Communication Protocol Test</div>
+
+                <div class="form-group" id="q_t_interval_group" style="display:none;">
+                    <div class="label">Interval (ms) :</div>
+                    <input type="number" id="q_t_interval" value="1000" oninput="syncTest('interval', this.value)">
+                </div>
+
+                <div class="form-group">
+                    <div class="label">Protocol :</div>
+                    <select id="q_t_proto" onchange="syncTest('proto', this.value)">
+                        <option value="MODBUS_RTU">MODBUS RTU</option>
+                        <option value="UART_RAW">UART RAW</option>
+                    </select>
+                </div>
+
+                <div id="q_test_modbus_ui">
+                    <div class="test-grid">
+                        <div class="test-input-col">
+                            <label>Mode</label>
+                            <select id="q_t_mode" onchange="syncTest('mode', this.value)">
+                                <option value="READ">Read</option>
+                                <option value="WRITE">Write</option>
+                            </select>
+                        </div>
+                        <div class="test-input-col">
+                            <label>Unit ID</label>
+                            <input type="number" id="q_t_uid" value="255" oninput="syncTest('uid', this.value)">
+                        </div>
+                        <div class="test-input-col">
+                            <label>Function</label>
+                            <input type="number" id="q_t_func" value="3" oninput="syncTest('func', this.value)">
+                        </div>
+                        <div class="test-input-col">
+                            <label>Address</label>
+                            <input type="number" id="q_t_addr" value="16001" oninput="syncTest('addr', this.value)">
+                        </div>
+                        <div class="test-input-col">
+                            <label>Quantity</label>
+                            <input type="number" id="q_t_qty" value="1" oninput="syncTest('qty', this.value)">
+                        </div>
+                        <div class="test-input-col">
+                            <label>Data Type</label>
+                            <select id="q_t_dtype" onchange="syncTest('dtype', this.value)">
+                                <option value="INT16">INT16</option>
+                                <option value="UINT16">UINT16</option>
+                                <option value="INT32">INT32</option>
+                                <option value="UINT32">UINT32</option>
+                                <option value="INT64">INT64</option>
+                                <option value="UINT64">UINT64</option>
+                                <option value="FLOAT32">FLOAT32</option>
+                                <option value="FLOAT64">FLOAT64</option>
+                            </select>
+                        </div>
+                        <div class="test-input-col" id="q_t_val_group" style="display:none;">
+                            <label>Value</label>
+                            <input type="text" id="q_t_val" placeholder="0" oninput="syncTest('val', this.value)">
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <div class="label">Raw Data :</div>
+                        <input type="text" id="q_t_raw" value="435D502D46070DAD" oninput="syncTest('raw', this.value)">
+                    </div>
+                    <div class="form-group">
+                        <div class="label">Decode Data :</div>
+                        <input type="text" id="q_t_decode" value="4.025" readonly style="color:var(--accent-color);">
+                    </div>
+                    <div class="btn-group">
+                        <button class="btn btn-secondary" onclick="sendUartMessage()">SEND</button>
+                        <button class="btn btn-primary" onclick="sendModbusRequest()">REQUEST</button>
+                    </div>
+                </div>
+
+                <div id="q_test_uart_ui" style="display:none;">
+                    <textarea id="q_t_monitor" class="serial-monitor" readonly>System Ready...</textarea>
+
+                    <div style="display:flex; gap:10px; align-items:center;">
+                        <input type="text" id="q_t_msg" placeholder="Type message..." style="flex:1;"
+                            oninput="syncTest('msg', this.value)">
+
+                        <select id="q_t_end" style="width:130px;" onchange="syncTest('end', this.value)">
+                            <option value="NONE">No Line Ending</option>
+                            <option value="LF">Newline (\n)</option>
+                            <option value="CR">Carriage Return (\r)</option>
+                            <option value="CRLF">Both (\r\n)</option>
+                        </select>
+
+                        <select id="q_t_decode_mode" style="width:110px;" onchange="syncTest('decode_mode', this.value)">
+                            <option value="ASCII" selected>ASCII</option>
+                            <option value="HEX">HEX</option>
+                            <option value="DECIMAL">DECIMAL</option>
+                        </select>
+
+                        <button class="btn btn-primary" onclick="sendUartMessage()">SEND</button>
+                    </div>
+                    <div style="text-align:right; margin-top:10px;">
+                        <button class="btn btn-secondary"
+                            onclick="document.getElementById('q_t_monitor').value=''; document.getElementById('c_t_monitor').value=''">CLEAR
+                            OUTPUT</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="network" class="section">
+            <div class="panel">
+                <div class="panel-header">
+                    Network Configuration (Wireless)
+                    <span id="dirty_net_wifi" class="dirty-indicator">● UNSAVED</span>
+                    <span id="status_net_wifi" class="status-indicator"></span><span id="badge_net_wifi" class="effect-badge badge-restart">Restart Required</span>
+                </div>
+
+                <div class="form-group">
+                    <div class="label">Interface :</div>
+                    <select id="n_interface" onchange="syncConfig('interface', this.value)">
+                        <option value="WIFI">WiFi</option>
+                        <option value="LORAWAN">LoRaWAN</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <div class="label">Mode :</div>
+                    <select id="n_mode" onchange="syncConfig('mode', this.value)">
+                        <option value="AP_STA">AP+STA</option>
+                        <option value="AP">AP</option>
+                        <option value="STA" selected>STA</option>
+                    </select>
+                </div>
+
+                <div id="n_block_sta" style="display:block;">
+                    <div class="sub-header">Station (Client) Settings</div>
+                    <div class="form-group">
+                        <div class="label">Status :</div>
+                        <input type="text" id="n_sta_status" value="Connected" readonly
+                            style="color:var(--success-color);">
+                    </div>
+
+                    <div class="form-group">
+                        <div class="label">STA SSID :</div>
+                        <input type="text" id="n_sta_ssid" value="WLAN-IoT"
+                            oninput="syncConfig('sta_ssid', this.value)">
+                        <button class="btn btn-secondary scan-btn" style="margin-left:10px;"
+                            onclick="scanWifi('network')">SCAN</button>
+                    </div>
+                    <div class="form-group">
+                        <div class="label">STA BSSID :</div>
+                        <input type="text" id="n_sta_bssid"
+                            placeholder="AA:BB:CC:DD:EE:FF (optional)"
+                            maxlength="17" style="font-family:monospace;"
+                            oninput="syncConfig('sta_bssid', this.value); markDirty('net_wifi')">
+                    </div>
+                    <div class="form-group">
+                        <div class="label">Security Type :</div>
+                        <select id="n_sta_sec" onchange="syncConfig('sta_sec', this.value)">
+                            <option value="WPA3_SAE">WPA3 SAE</option>
+                            <option value="WPA3_WPA2_MIXED">WPA3/WPA2 Mixed</option>
+                            <option value="WPA2_PSK">WPA2 PSK</option>
+                            <option value="WPA_PSK">WPA PSK</option>
+                            <option value="OPEN">Open</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <div class="label">STA Password :</div>
+                        <input type="password" id="n_sta_pass" oninput="syncConfig('sta_pass', this.value)">
+                        <button type="button" class="eye-btn" onclick="togglePassVis('n_sta_pass',this)" title="Show password"><span class="eye-icon"><span class="eye-slash"></span></span></button>
+                        <span id="n_sta_pass_ind" class="pass-saved-badge">🔒 SAVED</span>
+                    </div>
+                    <div class="form-group">
+                        <div class="label">DHCP Mode :</div>
+                        <select id="n_sta_dhcp" onchange="syncConfig('sta_dhcp', this.value)">
+                            <option value="DYNAMIC">DYNAMIC</option>
+                            <option value="STATIC">STATIC</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <div class="label">STA IP Address :</div>
+                        <input type="text" id="n_sta_ip" value="192.168.1.115"
+                            oninput="syncConfig('sta_ip', this.value)">
+                    </div>
+                    <div class="form-group">
+                        <div class="label">STA Subnet Mask :</div>
+                        <input type="text" id="n_sta_mask" value="255.255.255.0"
+                            oninput="syncConfig('sta_mask', this.value)">
+                    </div>
+                    <div class="form-group">
+                        <div class="label">STA Gateway :</div>
+                        <input type="text" id="n_sta_gate" value="192.168.1.1"
+                            oninput="syncConfig('sta_gate', this.value)">
+                    </div>
+                    <div class="form-group">
+                        <div class="label">STA DNS :</div>
+                        <input type="text" id="n_sta_dns" value="8.8.8.8" oninput="syncConfig('sta_dns', this.value)">
+                    </div>
+                </div>
+
+                <div id="n_block_ap" style="display:none;">
+                    <div class="sub-header">Access Point (Host) Settings</div>
+                    <div class="form-group">
+                        <div class="label">AP SSID :</div>
+                        <input type="text" id="n_ap_ssid" value="AEI-Adapter-AP"
+                            oninput="syncConfig('ap_ssid', this.value)">
+                    </div>
+                    <div class="form-group">
+                        <div class="label">AP Security :</div>
+                        <select id="n_ap_sec" onchange="syncConfig('ap_sec', this.value)">
+                            <option value="WPA3_SAE">WPA3 SAE</option>
+                            <option value="WPA3_WPA2_MIXED">WPA3/WPA2 Mixed</option>
+                            <option value="WPA2_PSK">WPA2 PSK</option>
+                            <option value="WPA_PSK">WPA PSK</option>
+                            <option value="OPEN">Open</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <div class="label">AP Password :</div>
+                        <input type="password" id="n_ap_pass" oninput="syncConfig('ap_pass', this.value)">
+                        <button type="button" class="eye-btn" onclick="togglePassVis('n_ap_pass',this)" title="Show password"><span class="eye-icon"><span class="eye-slash"></span></span></button>
+                        <span id="n_ap_pass_ind" class="pass-saved-badge">🔒 SAVED</span>
+                    </div>
+                    <div class="form-group">
+                        <div class="label">AP DHCP Mode :</div>
+                        <select id="n_ap_dhcp" onchange="syncConfig('ap_dhcp', this.value)">
+                            <option value="DYNAMIC">DYNAMIC</option>
+                            <option value="STATIC">STATIC</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <div class="label">AP Channel :</div>
+                        <select id="n_ap_channel" onchange="syncConfig('ap_channel', this.value)">
+                            <option value="1">1</option>
+                            <option value="2">2</option>
+                            <option value="3">3</option>
+                            <option value="4">4</option>
+                            <option value="5">5</option>
+                            <option value="6" selected>6</option>
+                            <option value="7">7</option>
+                            <option value="8">8</option>
+                            <option value="9">9</option>
+                            <option value="10">10</option>
+                            <option value="11">11</option>
+                            <option value="12">12</option>
+                            <option value="13">13</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <div class="label">AP IP Address :</div>
+                        <input type="text" id="n_ap_ip" value="192.168.4.1" oninput="syncConfig('ap_ip', this.value)">
+                    </div>
+                    <div class="form-group">
+                        <div class="label">AP Subnet Mask :</div>
+                        <input type="text" id="n_ap_mask" value="255.255.255.0"
+                            oninput="syncConfig('ap_mask', this.value)">
+                    </div>
+                    <div class="form-group">
+                        <div class="label">AP Gateway :</div>
+                        <input type="text" id="n_ap_gate" value="192.168.4.1" oninput="syncConfig('ap_gate', this.value)">
+                    </div>
+                    <div class="form-group">
+                        <div class="label">AP DNS :</div>
+                        <input type="text" id="n_ap_dns" value="8.8.8.8" oninput="syncConfig('ap_dns', this.value)">
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <div class="label">Power Save :</div>
+                    <select id="n_power_save" onchange="syncConfig('power_save', this.value)">
+                        <option value="NO">NO</option>
+                        <option value="YES">YES</option>
+                    </select>
+                </div>
+
+                <div class="btn-group">
+                    <button class="btn btn-secondary" onclick="loadNetConfig()">DEFAULT</button>
+                    <button class="btn btn-primary" onclick="saveConfig('net_wifi')">APPLY</button>
+                </div>
+            </div>
+
+            <div class="panel">
+                <div class="panel-header">
+                    Ethernet Configuration
+                    <span id="status_net_eth" class="status-indicator"></span>
+                </div>
+                <div class="form-group">
+                    <div class="label">Status :</div>
+                    <input type="text" id="e_status" value="Disconnected" readonly style="color:var(--danger-color);">
+                </div>
+
+                <div class="form-group">
+                    <div class="label">Bridge Mode :</div>
+                    <select id="e_bridge">
+                        <option value="NONE">NONE</option>
+                        <option value="TRANSPARENT">TRANSPARENT</option>
+                        <option value="ROUTER">ROUTER</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <div class="label">DHCP Mode :</div>
+                    <select id="e_dhcp" onchange="toggleDHCP('eth')">
+                        <option value="DYNAMIC">DYNAMIC</option>
+                        <option value="STATIC">STATIC</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <div class="label">IP Address :</div>
+                    <input type="text" id="e_ip" value="192.168.1.115">
+                </div>
+                <div class="form-group">
+                    <div class="label">Subnet Mask :</div>
+                    <input type="text" id="e_mask" value="255.255.255.0">
+                </div>
+                <div class="form-group">
+                    <div class="label">Gateway :</div>
+                    <input type="text" id="e_gate" value="192.168.1.1">
+                </div>
+                <div class="form-group">
+                    <div class="label">DNS :</div>
+                    <input type="text" id="e_dns" value="8.8.8.8">
+                </div>
+                <div class="btn-group">
+                    <button class="btn btn-secondary" onclick="loadNetConfig()">DEFAULT</button>
+                    <button class="btn btn-primary" onclick="saveConfig('net_eth')">APPLY</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="communication" class="section">
+            <div class="panel">
+                <div class="panel-header">
+                    Low Level Communication Configuration
+                    <span id="status_comm_low" class="status-indicator"></span><span id="badge_comm_low" class="effect-badge badge-restart">Restart Required</span>
+                </div>
+                <div class="form-group">
+                    <div class="label">Interface Inbound :</div>
+                    <select id="c_iface">
+                        <option value="RS232_RS485">RS232/RS485</option>
+                        <option value="CANBUS">CANBUS</option>
+                        <option value="SPI">SPI</option>
+                        <option value="I2C">I2C</option>
+                        <option value="ALL">ALL</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <div class="label">Baudrate :</div>
+                    <select id="c_baud" onchange="markDirty('comm_low')">
+                        <option value="1200">1200</option>
+                        <option value="2400">2400</option>
+                        <option value="4800">4800</option>
+                        <option value="9600">9600</option>
+                        <option value="19200">19200</option>
+                        <option value="38400">38400</option>
+                        <option value="57600">57600</option>
+                        <option value="115200">115200</option>
+                        <option value="230400">230400</option>
+                        <option value="460800">460800</option>
+                        <option value="921600">921600</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <div class="label">Data Bits :</div>
+                    <select id="c_data" onchange="markDirty('comm_low')">
+                        <option value="8">8</option>
+                        <option value="7">7</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <div class="label">Parity Bits :</div>
+                    <select id="c_parity" onchange="markDirty('comm_low')">
+                        <option value="NONE">NONE</option>
+                        <option value="EVEN">EVEN</option>
+                        <option value="ODD">ODD</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <div class="label">Stop Bits :</div>
+                    <select id="c_stop" onchange="markDirty('comm_low')">
+                        <option value="1">1</option>
+                        <option value="2">2</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <div class="label">RS485 Mode :</div>
+                    <select id="c_rs485" onchange="syncLowLevel('rs485', this.value); markDirty('comm_low')">
+                        <option value="NO">NO</option>
+                        <option value="YES">YES</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <div class="label">RS485 Auto Dir :</div>
+                    <select id="c_rs485_auto" onchange="syncLowLevel('rs485_auto', this.value); markDirty('comm_low')">
+                        <option value="YES">YES</option>
+                        <option value="NO">NO</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <div class="label">Flow Control :</div>
+                    <select id="c_flow" onchange="syncLowLevel('flow', this.value); markDirty('comm_low')">
+                        <option value="NONE">NONE</option>
+                        <option value="RTS_CTS">RTS/CTS</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <div class="label">Protocol Bridge :</div>
+                    <select id="c_proto" onchange="syncLowLevel('proto', this.value); markDirty('comm_low')">
+                        <option value="TRANSPARENT">TRANSPARENT</option>
+                        <option value="MODBUS_RTU_TCP">MODBUS RTU &lt;-&gt; MODBUS TCP</option>
+                        <option value="APPLICATION">APPLICATION (POLLING)</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <div class="label">Polling :</div>
+                    <select id="c_polling" onchange="syncLowLevel('polling', this.value); markDirty('comm_low')">
+                        <option value="NO">NO (OFF)</option>
+                        <option value="YES">YES (ON)</option>
+                    </select>
+                </div>
+                <div class="btn-group">
+                    <button class="btn btn-secondary" onclick="loadUartConfig()">DEFAULT</button>
+                    <button class="btn btn-primary" onclick="saveConfig('comm_low')">APPLY</button>
+                </div>
+            </div>
+
+            <div class="panel">
+                <div class="panel-header">
+                    High Level Communication Configuration
+                    <span id="dirty_comm_high" class="dirty-indicator">● UNSAVED</span>
+                    <span id="status_comm_high" class="status-indicator"></span><span id="badge_comm_high" class="effect-badge badge-restart">Restart Required</span>
+                </div>
+
+                <div class="sub-header">TCP/UDP Configuration (Socket A)</div>
+                <div id="grp_tcp_udp_settings">
+                    <div id="grp_out_mode">
+                        <div class="form-group">
+                            <div class="label">Mode :</div>
+                            <select id="out_mode" onchange="toggleOutboundFields()"><option value="SERVER">Server</option><option value="CLIENT">Client</option></select>
+                        </div>
+                        <div class="field-desc">Server waits for connections (TCP) or datagrams (UDP) on the port. Client connects (TCP) or sends (UDP) to the address.</div>
+                    </div>
+                    <div id="grp_out_proto">
+                        <div class="form-group">
+                            <div class="label">Protocol :</div>
+                            <select id="out_proto" onchange="toggleOutboundFields()"><option value="TCP">TCP</option><option value="UDP">UDP</option></select>
+                        </div>
+                    </div>
+                    <div id="grp_out_port">
+                        <div class="form-group">
+                            <div class="label">Port :</div>
+                            <input type="number" id="out_port" value="8899" min="1" max="65535">
+                        </div>
+                        <div class="field-desc">Listening port of a server, or the remote port of a client.</div>
+                    </div>
+                    <div id="grp_out_addr">
+                        <div class="form-group">
+                            <div class="label">Server Address :</div>
+                            <input type="text" id="out_addr" value="10.10.10.100">
+                        </div>
+                        <div class="field-desc">IP address or domain name of the remote side (client, and UDP).</div>
+                    </div>
+                    <div id="grp_out_backup">
+                        <div class="form-group">
+                            <div class="label">Backup Domain IP :</div>
+                            <select id="out_backup"><option value="NO">OFF</option><option value="YES">ON</option></select>
+                        </div>
+                        <div class="field-desc">ON: if the domain name cannot be resolved, the last resolved IP address is used.</div>
+                    </div>
+                    <div id="grp_out_max">
+                        <div class="form-group">
+                            <div class="label">Max TCP Clients :</div>
+                            <input type="number" id="out_max" value="24" min="1" max="24">
+                        </div>
+                        <div class="field-desc">TCP server only, 1 to 24.</div>
+                    </div>
+                    <div id="grp_out_timeout">
+                        <div class="form-group">
+                            <div class="label">TCP Timeout (s) :</div>
+                            <input type="number" id="out_timeout" value="300" min="0" max="600">
+                        </div>
+                        <div class="field-desc">Closes a TCP connection with no data for this time. 0 = never, up to 600 s.</div>
+                    </div>
+                    <div id="grp_out_auth">
+                        <div class="form-group">
+                            <div class="label">TCP Auth :</div>
+                            <select id="out_auth"><option value="NO">Disable</option><option value="YES">Enable</option></select>
+                        </div>
+                        <div class="field-desc">TCP server only: a client must send the password first.</div>
+                    </div>
+                </div>
+                <div class="sub-header" style="border-top: 1px dashed #444; margin-top: 25px; padding-top: 15px;">Socket Distribution</div>
+                    <div id="grp_sd">
+                        <div class="form-group">
+                            <div class="label">Socket Distribution :</div>
+                            <select id="sd_state"><option value="NO">Off</option><option value="YES">On</option></select>
+                        </div>
+                        <div class="field-desc">On: data of the serial port is sent to every client of Socket A, and data from any client goes to the serial port.</div>
+                    </div>
+                <div class="sub-header" style="border-top: 1px dashed #444; margin-top: 25px; padding-top: 15px;">Registration Packet</div>
+                    <div id="grp_reg_type">
+                        <div class="form-group">
+                            <div class="label">Packet Type :</div>
+                            <select id="reg_type" onchange="toggleOutboundFields()"><option value="off">Off</option><option value="mac">MAC</option><option value="cloud">Cloud</option><option value="usr">Custom</option></select>
+                        </div>
+                        <div class="field-desc">Sent to the server so it knows which module this is: the MAC address, a cloud ID and password, or your own text.</div>
+                    </div>
+                    <div id="grp_reg_manner">
+                        <div class="form-group">
+                            <div class="label">Upload Manner :</div>
+                            <select id="reg_manner"><option value="first">First</option><option value="every">Every</option></select>
+                        </div>
+                        <div class="field-desc">First: sent once when the connection is made. Every: sent in front of every data packet.</div>
+                    </div>
+                    <div id="grp_reg_cloud_id">
+                        <div class="form-group">
+                            <div class="label">Cloud Device ID :</div>
+                            <input type="text" id="reg_cloud_id" maxlength="20">
+                        </div>
+                    </div>
+                    <div id="grp_reg_cloud_psw">
+                        <div class="form-group">
+                            <div class="label">Cloud Password :</div>
+                            <input type="text" id="reg_cloud_psw" maxlength="8">
+                        </div>
+                        <div class="field-desc">Up to 8 characters.</div>
+                    </div>
+                    <div id="grp_reg_usr">
+                        <div class="form-group">
+                            <div class="label">Custom Packet :</div>
+                            <input type="text" id="reg_usr" maxlength="80" placeholder="text sent as the registration packet">
+                        </div>
+                        <div class="field-desc">Up to 80 characters.</div>
+                    </div>
+                <div class="sub-header" style="border-top: 1px dashed #444; margin-top: 25px; padding-top: 15px;">Heartbeat Packet</div>
+                    <div id="grp_hb_state">
+                        <div class="form-group">
+                            <div class="label">Heartbeat :</div>
+                            <select id="hb_state" onchange="toggleOutboundFields()"><option value="off">Off</option><option value="on">On</option></select>
+                        </div>
+                        <div class="field-desc">A small packet sent at a fixed time to keep the connection alive.</div>
+                    </div>
+                    <div id="grp_hb_dir">
+                        <div class="form-group">
+                            <div class="label">Direction :</div>
+                            <select id="hb_dir"><option value="NET">NET (to the network)</option><option value="COM">COM (to the serial port)</option></select>
+                        </div>
+                    </div>
+                    <div id="grp_hb_data">
+                        <div class="form-group">
+                            <div class="label">Packet Data (hex) :</div>
+                            <input type="text" id="hb_data" maxlength="40" placeholder="e.g. 7777772E7573722E636E">
+                        </div>
+                        <div class="field-desc">Hex digits, even count, up to 20 bytes.</div>
+                    </div>
+                    <div id="grp_hb_time">
+                        <div class="form-group">
+                            <div class="label">Interval (s) :</div>
+                            <input type="number" id="hb_time" value="30" min="1" max="65535">
+                        </div>
+                        <div class="field-desc">1 to 65535 seconds.</div>
+                    </div>
+                <div class="sub-header" style="border-top: 1px dashed #444; margin-top: 25px; padding-top: 15px;">Serial AutoFrame</div>
+                    <div id="grp_af_state">
+                        <div class="form-group">
+                            <div class="label">AutoFrame :</div>
+                            <select id="af_state" onchange="toggleOutboundFields()"><option value="disable">Disable</option><option value="enable">Enable</option></select>
+                        </div>
+                        <div class="field-desc">Collects serial bytes into one network packet by time or length.</div>
+                    </div>
+                    <div id="grp_af_time">
+                        <div class="form-group">
+                            <div class="label">AutoFrame Time (ms) :</div>
+                            <input type="number" id="af_time" value="500" min="100" max="10000">
+                        </div>
+                        <div class="field-desc">100 to 10000 ms.</div>
+                    </div>
+                    <div id="grp_af_len">
+                        <div class="form-group">
+                            <div class="label">AutoFrame Length :</div>
+                            <input type="number" id="af_len" value="1024" min="16" max="4096">
+                        </div>
+                        <div class="field-desc">16 to 4096 bytes.</div>
+                    </div>
+
+                <div class="sub-header" style="border-top: 1px dashed #444; margin-top: 25px; padding-top: 15px;">MQTT
+                    Configuration</div>
+
+                <div class="form-group">
+                    <div class="label">State :</div>
+                    <select id="mqtt_state" onchange="toggleMqttUI()">
+                        <option value="DISABLE">Disable</option>
+                        <option value="ENABLE">Enable</option>
+                    </select>
+                </div>
+
+                <div id="grp_mqtt_settings" style="display:none;">
+                    <div class="form-group">
+                        <div class="label">Broker IP Address :</div>
+                        <input type="text" id="mqtt_ip" value="10.42.2.1">
+                    </div>
+                    <div class="form-group">
+                        <div class="label">Broker Port :</div>
+                        <input type="number" id="mqtt_port" value="1883">
+                    </div>
+                    <div class="form-group">
+                        <div class="label">Client ID :</div>
+                        <input type="text" id="mqtt_client_id" value="AEI_1" placeholder="(Partial Empty)">
+                    </div>
+                    <div class="form-group">
+                        <div class="label">Publish Topic :</div>
+                        <input type="text" id="mqtt_pub_topic" value="/rebus/" placeholder="/rebus/">
+                    </div>
+                    <div class="form-group">
+                        <div class="label">Subscribe Topic :</div>
+                        <input type="text" id="mqtt_sub_topic" value="/rebus/sub/data/" placeholder="/rebus/sub/data/">
+                    </div>
+                    <div class="form-group">
+                        <div class="label">Merge Topic :</div>
+                        <input type="text" id="mqtt_merge_topic" value="/rebus/pack/" placeholder="/rebus/pack/">
+                    </div>
+                    <div class="form-group">
+                        <div class="label">Username :</div>
+                        <input type="text" id="mqtt_user" value="admin" placeholder="(Partial Empty)">
+                    </div>
+                    <div class="form-group">
+                        <div class="label">Password :</div>
+                        <input type="password" id="mqtt_pass" value="PWD" placeholder="(Partial Empty)">
+                    </div>
+                    <div class="form-group">
+                        <div class="label">SSL :</div>
+                        <select id="mqtt_ssl" onchange="toggleMqttSslUI()">
+                            <option value="DISABLE">Disable</option>
+                            <option value="ENABLE">Enable</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group" id="grp_mqtt_cert" style="display:none; margin-left:20px;">
+                        <div class="label" style="width:160px; font-size:11px;">- Certificate Validation :</div>
+                        <select id="mqtt_cert_val" style="max-width:200px;">
+                            <option value="NONE">NONE</option>
+                            <option value="PEER">PEER</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <div class="label">QOS :</div>
+                        <input type="number" id="mqtt_qos" value="0">
+                    </div>
+                    <div class="form-group">
+                        <div class="label">Publish By Modbus Name :</div>
+                        <select id="mqtt_pub_name">
+                            <option value="FALSE">False</option>
+                            <option value="TRUE">True</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <div class="label">Subscribe Mode :</div>
+                        <select id="mqtt_sub_mode">
+                            <option value="FALSE">False</option>
+                            <option value="TRUE">True</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="btn-group">
+                    <button class="btn btn-secondary" onclick="loadSocketConfig()">DEFAULT</button>
+                    <button class="btn btn-primary" onclick="saveConfig('comm_high')">APPLY</button>
+                </div>
+            </div>
+
+            <div class="panel">
+                <div class="panel-header">Communication Protocol Test</div>
+
+                <div class="form-group" id="c_t_interval_group" style="display:none;">
+                    <div class="label">Interval (ms) :</div>
+                    <input type="number" id="c_t_interval" value="1000" oninput="syncTest('interval', this.value)">
+                </div>
+
+                <div class="form-group">
+                    <div class="label">Protocol :</div>
+                    <select id="c_t_proto" onchange="syncTest('proto', this.value)">
+                        <option value="MODBUS_RTU">MODBUS RTU</option>
+                        <option value="UART_RAW">UART RAW</option>
+                    </select>
+                </div>
+
+                <div id="c_test_modbus_ui">
+                    <div class="test-grid">
+                        <div class="test-input-col">
+                            <label>Mode</label>
+                            <select id="c_t_mode" onchange="syncTest('mode', this.value)">
+                                <option value="READ">Read</option>
+                                <option value="WRITE">Write</option>
+                            </select>
+                        </div>
+                        <div class="test-input-col">
+                            <label>Unit ID</label>
+                            <input type="number" id="c_t_uid" value="255" oninput="syncTest('uid', this.value)">
+                        </div>
+                        <div class="test-input-col">
+                            <label>Function</label>
+                            <input type="number" id="c_t_func" value="3" oninput="syncTest('func', this.value)">
+                        </div>
+                        <div class="test-input-col">
+                            <label>Address</label>
+                            <input type="number" id="c_t_addr" value="16001" oninput="syncTest('addr', this.value)">
+                        </div>
+                        <div class="test-input-col">
+                            <label>Quantity</label>
+                            <input type="number" id="c_t_qty" value="1" oninput="syncTest('qty', this.value)">
+                        </div>
+                        <div class="test-input-col">
+                            <label>Data Type</label>
+                            <select id="c_t_dtype" onchange="syncTest('dtype', this.value)">
+                                <option value="INT16">INT16</option>
+                                <option value="UINT16">UINT16</option>
+                                <option value="INT32">INT32</option>
+                                <option value="UINT32">UINT32</option>
+                                <option value="INT64">INT64</option>
+                                <option value="UINT64">UINT64</option>
+                                <option value="FLOAT32">FLOAT32</option>
+                                <option value="FLOAT64">FLOAT64</option>
+                            </select>
+                        </div>
+                        <div class="test-input-col" id="c_t_val_group" style="display:none;">
+                            <label>Value</label>
+                            <input type="text" id="c_t_val" placeholder="0" oninput="syncTest('val', this.value)">
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <div class="label">Raw Data :</div>
+                        <input type="text" id="c_t_raw" value="435D502D46070DAD" oninput="syncTest('raw', this.value)">
+                    </div>
+                    <div class="form-group">
+                        <div class="label">Decode Data :</div>
+                        <input type="text" id="c_t_decode" value="4.025" readonly style="color:var(--accent-color);">
+                    </div>
+                    <div class="btn-group">
+                        <button class="btn btn-secondary" onclick="sendUartMessage()">SEND</button>
+                        <button class="btn btn-primary" onclick="sendModbusRequest()">REQUEST</button>
+                    </div>
+                </div>
+
+                <div id="c_test_uart_ui" style="display:none;">
+                    <textarea id="c_t_monitor" class="serial-monitor" readonly>System Ready...</textarea>
+
+                    <div style="display:flex; gap:10px; align-items:center;">
+                        <input type="text" id="c_t_msg" placeholder="Type message..." style="flex:1;"
+                            oninput="syncTest('msg', this.value)">
+
+                        <select id="c_t_end" style="width:130px;" onchange="syncTest('end', this.value)">
+                            <option value="NONE">No Line Ending</option>
+                            <option value="LF">Newline (\n)</option>
+                            <option value="CR">Carriage Return (\r)</option>
+                            <option value="CRLF">Both (\r\n)</option>
+                        </select>
+
+                        <select id="c_t_decode_mode" style="width:110px;" onchange="syncTest('decode_mode', this.value)">
+                            <option value="ASCII" selected>ASCII</option>
+                            <option value="HEX">HEX</option>
+                            <option value="DECIMAL">DECIMAL</option>
+                        </select>
+
+                        <button class="btn btn-primary" onclick="sendUartMessage()">SEND</button>
+                    </div>
+                    <div style="text-align:right; margin-top:10px;">
+                        <button class="btn btn-secondary"
+                            onclick="document.getElementById('q_t_monitor').value=''; document.getElementById('c_t_monitor').value=''">CLEAR
+                            OUTPUT</button>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+        <div id="application" class="section">
+            <div class="panel">
+                <div class="panel-header">Application Settings</div>
+                <div class="form-group">
+                    <div class="label">App Mode :</div>
+                    <select id="a_proto">
+                        <option value="TRANSPARENT">TRANSPARENT</option>
+                        <option value="MODBUS_RTU_TCP">MODBUS RTU &lt;-&gt; MODBUS TCP</option>
+                        <option value="APPLICATION">APPLICATION</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <div class="label">Modbus Polling :</div>
+                    <select id="a_polling">
+                        <option value="YES">YES (Enabled)</option>
+                        <option value="NO">NO (Disabled)</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="panel">
+                <div class="panel-header">
+                    Modbus Pulling Configuration
+                    <span id="dirty_app_modbus" class="dirty-indicator">● UNSAVED</span>
+                    <span id="status_app_modbus" class="status-indicator"></span><span id="badge_app_modbus" class="effect-badge badge-restart">Restart Required</span>
+                </div>
+                <div class="form-group">
+                    <div class="label">Output Method :</div>
+                    <select id="a_output" onchange="toggleMqttTopicConfig()">
+                        <option value="TCP_UDP">TCP/UDP (Fast)</option>
+                        <option value="MQTT">MQTT (Medium)</option>
+                        <option value="ALL">ALL</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <div class="label">Output Package :</div>
+                    <select id="a_package" onchange="toggleMqttTopicConfig()">
+                        <option value="AGGREGATED">Aggregated Data Packet (Fast)</option>
+                        <option value="TRANSPARENT">Transparent Package (Slow)</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <div class="label">Pulling Interval (ms) :</div>
+                    <input type="number" id="a_interval" value="1000" min="10" oninput="applyGlobalInterval(); markDirty('app_modbus')">
+                </div>
+                <div class="form-group">
+                    <div class="label">Same Interval?</div>
+                    <select id="a_same" onchange="applyGlobalInterval(); markDirty('app_modbus')">
+                        <option value="YES">YES</option>
+                        <option value="NO">NO</option>
+                    </select>
+                </div>
+                <div class="field-desc">Pulling Interval is the time between two polls of a register, in ms (multiples of 10). Same Interval YES: every device uses it. NO: each device card has its own interval and this one is the default.</div>
+
+                <div id="grp_mqtt_topic_config"
+                    style="display:none; border-top:1px dashed #444; margin-top:15px; padding-top:15px;">
+                    <div class="sub-header">MQTT Aggregation Strategy</div>
+                    <div class="form-group">
+                        <div class="label" style="width:200px;">Topic Naming :</div>
+                        <select id="mqtt_topic_mode" onchange="toggleMqttTopicTable()">
+                            <option value="DEVICE_NAME">Use Device Name</option>
+                            <option value="SPECIFY">Specify Custom Topics</option>
+                        </select>
+                    </div>
+
+                    <div id="mqtt_custom_topic_ui" style="display:none;">
+                        <div style="text-align:right; margin-bottom:5px;">
+                            <button class="btn btn-secondary" onclick="addTopicRow()"
+                                style="padding:2px 8px; font-size:10px;">+ Map Topic</button>
+                        </div>
+                        <div class="table-wrapper">
+                            <table id="table_mqtt_topics">
+                                <thead>
+                                    <tr>
+                                        <th>Device</th>
+                                        <th>Custom Topic</th>
+                                        <th style="width:40px;"></th>
+                                    </tr>
+                                </thead>
+                                <tbody></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="sub-header"
+                    style="border-top: 1px dashed #444; margin-top: 25px; padding-top: 15px; display:flex; justify-content:space-between; align-items:center;">
+                    <span>Modbus Registry Table</span>
+                    <button class="btn btn-primary" onclick="createNewDevice()"
+                        style="padding: 4px 12px; font-size: 11px;">+ Add Device</button>
+                </div>
+
+                <div id="modbusDevicesContainer">
+                </div>
+
+                <div class="btn-group">
+                    <button class="btn btn-primary" onclick="saveModbus()">SAVE</button>
+                </div>
+            </div>
+        </div>
+        <div id="device" class="section">
+            <div class="panel">
+                <div class="panel-header">
+                    Device Information
+                    <span id="status_device_info" class="status-indicator"></span><span id="badge_device_info" class="effect-badge badge-restart">Restart Required</span>
+                </div>
+                <div class="form-group">
+                    <div class="label">Device Name :</div>
+                    <input type="text" id="d_name" value="AEI Adapter v1.0">
+                </div>
+                <div class="form-group">
+                    <div class="label">Firmware Ver :</div>
+                    <input type="text" id="d_fw_ver" value="1.0.0" readonly style="color:#888;">
+                </div>
+                <div class="form-group">
+                    <div class="label">Hardware Ver :</div>
+                    <input type="text" id="d_hw_ver" value="ESP32-C3" readonly style="color:#888;">
+                </div>
+                <div class="form-group">
+                    <div class="label">MAC Address :</div>
+                    <input type="text" id="d_mac" value="–" readonly style="color:#888;">
+                </div>
+
+                <div class="sub-header" style="border-top: 1px dashed #444; margin-top: 20px; padding-top: 10px;">
+                    Firmware Upgrade</div>
+
+                <div class="form-group">
+                    <div class="label">Firmware File :</div>
+                    <input type="file" id="fw_file" accept=".bin">
+                </div>
+
+                <div class="form-group" id="fw_progress_wrapper" style="display:none; align-items:center;">
+                    <div class="label">Progress :</div>
+                    <div
+                        style="flex:1; background:#333; height:10px; border-radius:5px; overflow:hidden; margin-right:10px;">
+                        <div id="fw_progress_bar"
+                            style="width:0%; height:100%; background:var(--accent-color); transition:width 0.2s;"></div>
+                    </div>
+                    <span id="fw_progress_percent" style="font-size:12px; min-width:40px;">0%</span>
+                </div>
+
+                <div style="text-align:right; margin-top:10px;">
+                    <button class="btn btn-primary" onclick="uploadFirmware()"
+                        style="padding: 6px 15px; font-size: 11px;">UPLOAD FIRMWARE</button>
+                </div>
+
+                <div class="btn-group" style="margin-top:20px;">
+                    <button class="btn btn-secondary" onclick="factoryReset()">FACTORY RESET</button>
+                    <button class="btn btn-secondary" onclick="reboot()">REBOOT</button>
+                    <button class="btn btn-primary" onclick="saveDevice()">SAVE</button>
+                </div>
+            </div>
+
+            <div class="panel">
+                <div class="panel-header">
+                    User Management
+                    <span id="status_user_mgmt" class="status-indicator"></span>
+                </div>
+                <div class="form-group">
+                    <div class="label">Username :</div>
+                    <input type="text" id="user_username" value="admin" readonly style="color:#888;">
+                </div>
+                <div class="form-group">
+                    <div class="label">Current Password :</div>
+                    <input type="password" id="user_current_pass" placeholder="Enter current password">
+                </div>
+                <div class="form-group">
+                    <div class="label">New Password :</div>
+                    <input type="password" id="user_new_pass" placeholder="Enter new password">
+                </div>
+                <div class="form-group">
+                    <div class="label">Confirm Password :</div>
+                    <input type="password" id="user_confirm_pass" placeholder="Confirm new password">
+                </div>
+                <div id="password_error"
+                    style="color:var(--danger-color); font-size:11px; margin-left:180px; margin-top:-10px; margin-bottom:10px; min-height:14px;">
+                </div>
+                <div class="btn-group">
+                    <button class="btn btn-secondary" onclick="clearPasswordFields()">CLEAR</button>
+                    <button class="btn btn-primary" onclick="changePassword()">CHANGE PASSWORD</button>
+                </div>
+            </div>
+
+        </div>
+
+        <script src="script.js"></script>
+</div>
+
+<!-- WiFi Scan Modal — outside main-content so overflow:auto can't clip it -->
+<div id="wifiScanModal" class="modal-overlay">
+            <div class="modal-content">
+                <div class="modal-header">
+                    Select Wi-Fi Network
+                    <span class="modal-close-btn" onclick="closeWifiModal()">×</span>
+                </div>
+                <div class="modal-filter-bar">
+                    <select id="wifiFilterSecurity" onchange="renderWifiList()">
+                        <option value="ALL">All Security</option>
+                        <option value="OPEN">Open</option>
+                        <option value="WPA2">WPA2</option>
+                        <option value="WPA3">WPA3</option>
+                    </select>
+                    <select id="wifiFilterRssi" onchange="renderWifiList()">
+                        <option value="-100">All Signal Strength</option>
+                        <option value="-80">Good (>-80dBm)</option>
+                        <option value="-60">Excellent (>-60dBm)</option>
+                    </select>
+                    <button class="refresh-btn" onclick="refreshWifiList()">Refresh</button>
+                </div>
+                <div class="modal-body" id="wifiListBody">
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+
+</html>

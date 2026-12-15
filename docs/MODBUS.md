@@ -31,7 +31,7 @@ Application page, panel "Modbus Polling" (in the style of the USR web page; `src
 Modbus polling and the heartbeat are on, Modbus polling runs (one thread; the heartbeat waits). The panel saves "Modbus Polling
 Time" (stock setting M2M_MODPOLLT, nothing else uses it) as `<ms> <jobs>`:
 
-`slave,func,addr,count,type[,every];...` and `L<job>,<slave>[,every]`
+`slave,func,addr,count,type[,every];...`, `L<job>,<slave>[,every]` and `G<first>,<count>,<every>,<slave>[,<slave>...]`
 
 * the panel: one card per slave with a table of jobs (function, address, quantity, type, every); "Copy" on a card makes a new slave
   whose jobs are `L` links to the jobs of that card ("Copy Registers From"); the line under the table shows the saved text and its length
@@ -39,8 +39,22 @@ Time" (stock setting M2M_MODPOLLT, nothing else uses it) as `<ms> <jobs>`:
   (0 INT8, 1 INT16, 2 INT32, 3 INT64, 4 UINT8, 5 UINT16, 6 UINT32, 7 UINT64, 8 FLOAT16, 9 FLOAT32, 10 FLOAT64)
 * `<ms>` is the default interval; `every` is in 10 ms ticks (the panel shows ms), default the `<ms>` in front
 * `L2,3` = same function, address, count and type as job 2 (counting from 0), for slave 3
+* `G0,14,,2,3,4` = **Copy Registers From** (2026-12-16, the Rebus feature): the read jobs 0-13 (one whole device, counting from 0) again for slaves 2, 3 and 4.
+  An empty `every` keeps the intervals of the source, a number (10 ms ticks) replaces them. The saved text holds the 14 registers once plus about
+  3 characters a meter; the engine expands it into the job table (`job_copy_dev`, `src/jobs.h`). Rules, as in Rebus: a follower of a follower is refused,
+  a unit id that is not 1-247, equal to the source's, or already following that job is skipped, writes are not copied, the table must have room for the
+  whole device or none is added. A follower sends **the register id of its source** under its own unit id (`mjob.src`; `job_pack` and `vals.html`);
+  the Node-RED registry keys values by `regId:unitId`, so the decoder tells the meters apart. Test: `tests/test_jobs.c`, `tests/test_modbus.c`
+* the page (`src/webui/rebus/script.js`, `w610.js`): "Copy Registers From" on each card, a link and not a copy. The device follows a device above it
+  (the text refers back to earlier jobs), shows a read-only mirror of its read registers with its own Unit ID and values, has no registers of its own,
+  and edits of the followed device show at once. The followed device cannot be deleted while it has followers, no chains, unlinking leaves an empty
+  device; the save is refused with the reason when a follower's Unit ID is the source's, a duplicate, or outside 1-247. Test: `tools/test/ui_copy.js`
+* **RAM: the engine still holds one 28-byte job per follower register** (the definition is copied into the table); Rebus keeps one shared definition pool and
+  only separate values. What is shared is the saved text and the register ids. The table grew from 64 to 200 jobs (`JOBS_MAX`, 5.6 KB; the packet and
+  `vals.html` buffers grow with it, about 12 and 36 bytes a job). The job text is read into a 600-byte heap block (`CFGMAX`), not an 85-byte stack buffer
+* **Text length: 255 characters.** Measured on the board 2026-12-16 (build with the 600-byte heap block): the stock `M2M_MODPOLLT` stored 255 characters and kept the old value for 256+ (silently); 216 survived a reboot. `JOBTEXT_MAX` is 255. 14 registers for 11 meters are 216 characters (`ui_copy.js`).
 * at most 64 jobs; a job with a wrong field is dropped; with no valid job the engine idles and the serial data goes to the network as before
-* length: 80 characters (the limit of the stock text boxes). Longer values are not tested on the board, so the panel stops at 80
+* length: 255 characters (measured, see above); the panel stops at 255
 * example used in tests: `100 1,3,0,1,5,1;1,3,2,2,9,10;2,4,10,4,3,5;L2,3;1,1,3,1,4,10`
 * the debug job that polled the WPA3 status codes is gone (it needed Debug COM)
 * utils.js (shared by all pages) now holds the panel script; 30 helper functions that no page in the image uses were removed to make room
@@ -77,7 +91,7 @@ Space made for this:
 * The vendor "Registered Package Setting" form (cloud registration packet) and its script are removed from the application page
 * 7 more unused helper functions are removed from utils.js
 * Page slots cannot grow (the server finds pages by adding up their sizes), so the application page has 798 bytes and utils.js 106 bytes spare
-* Still the 80 character limit of the saved job text: about 5 jobs with writes. Raising it needs a test of the stock setting length on the board
+* The saved job text is limited to 255 characters (the stock setting)
 
 Tests: `./build.sh test` (writes, SINGLE, Transparent, Live added to `test_modbus`, `test_jobs`); the panel script was run in Chrome with a stub of the
 settings functions (14 checks: round trip of the saved text, write rows, Once, flags, Copy, value check, mode save).

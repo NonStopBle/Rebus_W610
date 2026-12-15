@@ -6,7 +6,7 @@
 typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32;
 #endif
 #endif
-#define JOBS_MAX 64
+#define JOBS_MAX 200          /* 14 meters x 14 registers fit; the table is 28 bytes a job (5.6 KB), the packet 12 bytes a job */
 #ifndef MAX_SPAN
 #define MAX_SPAN 125          /* registers in one read request (Modbus limit) */
 #endif
@@ -17,9 +17,11 @@ enum { E_OK, E_SHORT, E_CRC, E_EXC, E_MISMATCH };
 
 /* One value to read: slave, function (1-4), address, register count, type, interval in ticks.
  * val holds the last value as the host stores it (little-endian), the same bytes USR sends. */
-struct mjob { u8 used, slave, func, dtype, ok, live; u16 addr, count; u32 interval, due; u8 val[8]; };
+struct mjob { u8 used, slave, func, dtype, ok, live, src; u16 addr, count; u32 interval, due; u8 val[8]; };
 /* func 1-4 read; 5, 6, 15, 16 write (val holds the 32-bit value to write, little-endian, never sent in the packet).
- * live: the value is sent in its own packet as soon as it is read, not in the aggregated one. */
+ * live: the value is sent in its own packet as soon as it is read, not in the aggregated one.
+ * src: 0 = the job has its own register id (index + 1); n = it follows job n - 1 ("Copy Registers From", job_copy_dev), which gives the
+ * register id, so a follower sends the same register id as its source under its own unit id (the Rebus rule). */
 #define IS_READ(f) ((f) >= 1 && (f) <= 4)
 #define WR_REGS 8             /* most registers of one function 16 write */
 
@@ -45,7 +47,7 @@ static int job_add(struct mjob *t, u8 slave, u8 func, u16 addr, u16 count, u32 i
     if (IS_READ(func) && func >= 3 && count * 2 < job_size(dtype)) return -1;
     for (int i = 0; i < JOBS_MAX; i++)
         if (!t[i].used) {
-            t[i] = (struct mjob){1, slave, func, dtype, 0, 0, addr, count, interval, 0, {0}};
+            t[i] = (struct mjob){1, slave, func, dtype, 0, 0, 0, addr, count, interval, 0, {0}};
             return i;
         }
     return -1;
@@ -55,6 +57,29 @@ static int job_link(struct mjob *t, int src, u8 slave, u32 interval)
 {
     if (src < 0 || src >= JOBS_MAX || !t[src].used || !IS_READ(t[src].func)) return -1;
     return job_add(t, slave, t[src].func, t[src].addr, t[src].count, interval, t[src].dtype);
+}
+/* "Copy registers from" a whole device: every read job t[first .. first + n - 1] again for another slave. The new jobs follow the
+ * source jobs (src), keep their address, count, type and, unless every >= 0 (ticks), their interval. Only a source that is not itself
+ * a follower counts (no chains, as in Rebus), writes are left out. All or nothing: returns the number of jobs added, or -1 if the
+ * range holds no read job, a source is a follower or has this slave id, the slave is not 1-247 or already follows it, or the table has no room for all of them. */
+static int job_copy_dev(struct mjob *t, int first, int n, u8 slave, long every)
+{
+    int need = 0, free_ = 0;
+    if (first < 0 || n < 1 || first + n > JOBS_MAX || slave < 1 || slave > 247) return -1;
+    for (int k = first; k < first + n; k++) {
+        if (!t[k].used || !IS_READ(t[k].func)) continue;
+        if (t[k].src || t[k].slave == slave) return -1;   /* a follower of a follower, or the same unit id twice (the register id and unit id must tell the devices apart) */
+        for (int i = 0; i < JOBS_MAX; i++) if (t[i].used && t[i].src == k + 1 && t[i].slave == slave) return -1;   /* this slave already follows it */
+        need++;
+    }
+    for (int i = 0; i < JOBS_MAX; i++) free_ += !t[i].used;
+    if (!need || need > free_) return -1;
+    for (int k = first; k < first + n; k++) {
+        if (!t[k].used || !IS_READ(t[k].func)) continue;
+        int j = job_add(t, slave, t[k].func, t[k].addr, t[k].count, every < 0 ? t[k].interval : (u32)every, t[k].dtype);
+        t[j].src = k + 1;
+    }
+    return need;
 }
 /* Index of the job most overdue at tick now, or -1. Does not reschedule. */
 static int job_next(const struct mjob *t, u32 now)
@@ -160,20 +185,27 @@ static void job_store(struct mjob *t, int k, u16 start, const u8 *d, int dn)
     }
     j->ok = 1;
 }
-/* USR packet (only < 0: every used read job that is not live; otherwise only job `only`): '#' 'f' len(2, little-endian), per job type byte + value bytes, flip byte, CRC16, CR LF.
- * Returns the length. pdu needs 4 + 9 * JOBS_MAX + 5 bytes. */
-static int job_pack(const struct mjob *t, u8 flip, u8 *p, int only)
+/* USR packet, byte for byte the Rebus "Aggregated Data Packet" ('f' frame, TCP/UDP, no encryption), so the Rebus Node-RED decoder reads it:
+ *   '#' dec_mode(0) 'f' len(2 LE) | per job: type, unit id, register id (2 LE), value | flip | unix time (8 LE) | CRC16 (2 LE) | CR LF
+ * len = bytes of the records. Register id = job index + 1 (the Rebus "unique id"), for a follower (src) the id of its source job. Unix time 0 = clock not set.
+ * only < 0: every used read job that is not live; otherwise only job `only`. Returns the length.
+ * pdu needs PACK_MAX bytes. */
+#define PACK_MAX (5 + 12 * JOBS_MAX + 1 + 8 + 4)
+static int job_pack(const struct mjob *t, u8 flip, u32 now, u8 *p, int only)
 {
-    int n = 4, len;
-    p[0] = '#'; p[1] = 'f';
+    int n = 5, len;
+    p[0] = '#'; p[1] = 0; p[2] = 'f';
     for (int i = 0; i < JOBS_MAX; i++) {
         if (only >= 0 ? i != only : (!t[i].used || !IS_READ(t[i].func) || t[i].live)) continue;
         int sz = job_size(t[i].dtype);
-        p[n++] = t[i].dtype;
+        int rid = t[i].src ? t[i].src : i + 1;      /* a follower sends its source's register id */
+        p[n++] = t[i].dtype; p[n++] = t[i].slave; p[n++] = rid; p[n++] = rid >> 8;
         for (int b = 0; b < sz; b++) p[n++] = t[i].val[b];
     }
-    len = n - 4; p[2] = len; p[3] = len >> 8;
+    len = n - 5; p[3] = len; p[4] = len >> 8;
     p[n++] = flip;
+    p[n++] = now; p[n++] = now >> 8; p[n++] = now >> 16; p[n++] = now >> 24;
+    p[n++] = 0; p[n++] = 0; p[n++] = 0; p[n++] = 0;
     u16 c = mb_crc(p, n); p[n++] = c; p[n++] = c >> 8;
     p[n++] = '\r'; p[n++] = '\n';
     return n;

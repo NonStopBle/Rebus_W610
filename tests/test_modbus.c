@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #define HOST
 #define __attribute__(x)
 #include "join.h"
@@ -18,7 +19,9 @@ static u32 rxb[4 + 32];                                 /* the serial ring: acti
 static int nreq, nsent; static u8 sent[4][400]; static int sentlen[4];
 static u16 regs[3][64]; static int silent_slave = 99, corrupt, nwrite, reads, maxspan; static u8 lastw[40]; static int lastwn;
 static u16 crc16(const u8 *p, int n) { u16 c = 0xffff; while (n--) { c ^= *p++; for (int i = 0; i < 8; i++) c = c & 1 ? c >> 1 ^ 0xa001 : c >> 1; } return c; }
-static void thread_delay(u32 t, u32 h) { ticks += t; if (ticks > limit) longjmp(out, 1); }
+static char rm_val[16] = "0"; static u32 rm_at; static const char *rm_new = "";
+static u32 gw_at; static u8 gw_req[16]; static int gw_n; static void gw_write(u32, const u8 *, int);
+static void thread_delay(u32 t, u32 h) { ticks += t; if (gw_at && ticks == gw_at) gw_write(uart, gw_req, gw_n); if (rm_at && ticks == rm_at) strcpy(rm_val, rm_new); if (ticks > limit) longjmp(out, 1); }
 static void mutex_lock(void *m) {} static void mutex_unlock(void *m) {}
 static void uart_write(u32 h, const u8 *p, int n)
 {
@@ -35,12 +38,15 @@ static void uart_write(u32 h, const u8 *p, int n)
     if (corrupt) r[k - 1] ^= 1;
     for (int i = 0; i < k; i++) ((u8 *)rxb)[16 + (rxb[1]++ & 127)] = r[i];   /* what stub_rx does */
 }
+static const char *ip_cfg = "1.0.1.1";
 static const char *jobs_cfg = "100 1,3,0,1,5,1;1,3,2,2,9,10;2,4,10,4,3,5;L2,3;1,1,3,1,4,10";
-static void cfg_get(const char *k, char *v) { assert(!strcmp(k, "M2M_MODPOLLT")); strcpy(v, jobs_cfg); }
-static void *fw_malloc(u32 n) { return calloc(1, n); }
+static void cfg_get(const char *k, char *v) { if (!strcmp(k, "SYS_RM_PORT")) strcpy(v, rm_val); else if (!strcmp(k, "SYS_RM_IP")) strcpy(v, ip_cfg); else { assert(!strcmp(k, "M2M_MODPOLLT")); strcpy(v, jobs_cfg); } }
+static u32 fw_time(u32 *x) { return 1700000000; }
+static void *fw_malloc(u32 n) { return mmap(0, (n + 15) & ~15u, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0); }   /* below 4 GB: the engine keeps pointers in 32-bit words */
 static void to_net(const u8 *p, int n) { if (nsent < 4) { memcpy(sent[nsent], p, n); sentlen[nsent] = n; } nsent++; }
 #include "modbus.c"
-static void run(u32 n) { nwrite = reads = maxspan = 0; ticks = 0; limit = n; nreq = nsent = 0; memset(rxb, 0, sizeof rxb); memset(&ram, 0, sizeof ram); if (!setjmp(out)) modbus_run(1); }
+static u32 start_ticks = 1;
+static void run(u32 n) { nwrite = reads = maxspan = 0; ticks = 0; limit = n; nreq = nsent = 0; memset(rxb, 0, sizeof rxb); memset(&ram, 0, sizeof ram); if (!setjmp(out)) modbus_run(start_ticks); }
 int main(void)
 {
     for (int s = 0; s < 3; s++) for (int i = 0; i < 64; i++) regs[s][i] = s * 1000 + i;
@@ -49,13 +55,22 @@ int main(void)
     assert(nsent >= 2 && nreq > 4);
     /* every 'all jobs updated' cycle yields one packet in the USR format */
     u8 *p = sent[0]; int n = sentlen[0];
-    assert(p[0] == '#' && p[1] == 'f' && crc16(p, n - 2) == 0 && p[n - 2] == '\r');
-    int len = p[2] | p[3] << 8; assert(len == (1 + 2) + (1 + 4) + (1 + 8) + (1 + 8) + (1 + 1));
-    assert(p[4] == UINT16 && p[5] == 0 && p[6] == 0);       /* slave 1 reg 0 = 0 */
-    assert(p[7] == FLOAT32 && p[8] == 0 && p[9] == 0 && p[10] == 0x80 && p[11] == 0x3f);
-    assert(p[12] == INT64 && p[13] == 0xf5 && p[14] == 0x03 && p[15] == 0xf4 && p[16] == 0x03);   /* slave 2, registers 1010-1013 */
-    assert(p[21] == INT64 && p[22] == 0xdd && p[23] == 0x07 && p[30] == UINT8 && p[31] == 1);   /* slave 3 low register 2013; coil 3 */
-    assert(sent[1][4 + len] != p[4 + len]);                 /* flip byte alternates */
+    assert(p[0] == '#' && p[1] == 0 && p[2] == 'f' && crc16(p, n - 2) == 0 && p[n - 2] == '\r');   /* Rebus 'f' frame, dec_mode 0 */
+    int len = p[3] | p[4] << 8; assert(len == (4 + 2) + (4 + 4) + (4 + 8) + (4 + 8) + (4 + 1) && n == 5 + len + 1 + 8 + 2 + 2);
+    assert(p[5] == UINT16 && p[6] == 1 && p[7] == 1 && p[8] == 0 && p[9] == 0 && p[10] == 0);   /* slave 1, register id 1, value 0 */
+    assert(p[11] == FLOAT32 && p[12] == 1 && p[13] == 2 && p[14] == 0 && p[15] == 0 && p[16] == 0 && p[17] == 0x80 && p[18] == 0x3f);
+    assert(p[19] == INT64 && p[20] == 2 && p[21] == 3 && p[23] == 0xf5 && p[24] == 0x03 && p[25] == 0xf4 && p[26] == 0x03);   /* slave 2, registers 1010-1013 */
+    assert(p[31] == INT64 && p[32] == 3 && p[33] == 4 && p[35] == 0xdd && p[36] == 0x07 && p[43] == UINT8 && p[44] == 1 && p[45] == 5 && p[47] == 1);   /* slave 3 low register 2013; coil 3 */
+    assert(sent[1][5 + len] != p[5 + len]);                 /* flip byte alternates */
+    /* Copy Registers From: G<first>,<count>,<every>,<slave>... repeats a device for other slaves under the source's register ids, each with its own values */
+    jobs_cfg = "100 1,3,0,1,5,1;1,3,2,2,9,10;G0,2,,2,3"; run(400);
+    assert(nsent >= 1); p = sent[0]; n = sentlen[0]; assert(crc16(p, n - 2) == 0 && (p[3] | p[4] << 8) == (4 + 2 + 4 + 4) * 3);
+    assert(p[5] == UINT16 && p[6] == 1 && p[7] == 1 && p[9] == 0 && p[10] == 0);                                        /* slave 1, register id 1, register 0 = 0 */
+    assert(p[19] == UINT16 && p[20] == 2 && p[21] == 1 && p[22] == 0 && p[23] == 0xe8 && p[24] == 0x03);              /* follower, slave 2: the SAME register id 1, its own value 1000 */
+    assert(p[25] == FLOAT32 && p[26] == 2 && p[27] == 2 && p[28] == 0);                                                 /* slave 2, register id 2 */
+    assert(p[33] == UINT16 && p[34] == 3 && p[35] == 1 && p[36] == 0 && p[37] == 0xd0 && p[38] == 0x07);              /* slave 3 likewise: 2000 */
+    jobs_cfg = "100 1,3,0,1,5,1;G0,1,,1,2;G0,1,5,0,300;G9,1,,2;G0,1,,2"; run(400);                                    /* same unit as the source, a bad slave id, a bad range: skipped; the last G is fine */
+    assert(nsent >= 1 && (sent[0][3] | sent[0][4] << 8) == 6 + 6);                                                      /* two jobs: the source and slave 2 */
     /* no jobs saved: nothing is polled and the serial data keeps going to the network (the tap stays off) */
     jobs_cfg = "200"; run(20); assert(nreq == 0 && nsent == 0 && rxb[0] == 0);
     jobs_cfg = ";;x,,;L9,2;9,9,9"; run(20); assert(nreq == 0 && rxb[0] == 0);              /* only wrong jobs */
@@ -71,7 +86,7 @@ int main(void)
     /* write jobs: function 6 value, 16 two registers, 15 coils, 5 on; interval 0 = once; none of them is in the packet */
     jobs_cfg = "100 1,6,5,1,5,0,1234;1,16,8,2,5,0,305419896;1,15,0,10,5,0,517;1,5,3,1,5,0,1;1,3,0,1,5,1";
     run(200); assert(nwrite == 4 && reads > 3 && nsent >= 1);
-    p = sent[0]; assert(p[2] == 3 && p[4] == UINT16);        /* only the read job is in the packet */
+    p = sent[0]; assert(p[3] == 6 && p[5] == UINT16);        /* only the read job is in the packet */
     jobs_cfg = "100 1,6,5,1,5,0,1234";  run(100); assert(nwrite == 1 && lastwn == 8 && lastw[1] == 6 && lastw[4] == 0x04 && lastw[5] == 0xd2 && nsent == 0);
     jobs_cfg = "100 1,16,8,2,5,0,305419896"; run(100); assert(lastwn == 13 && lastw[6] == 4 && lastw[7] == 0x12 && lastw[8] == 0x34 && lastw[9] == 0x56 && lastw[10] == 0x78);
     jobs_cfg = "100 1,15,0,10,5,0,517"; run(100); assert(lastwn == 11 && lastw[6] == 2 && lastw[7] == 5 && lastw[8] == 2);
@@ -83,6 +98,28 @@ int main(void)
     /* Transparent Package: every valid reply goes to the network as it came, no aggregated packet */
     jobs_cfg = "100t 1,3,0,2,5,10"; run(60); assert(nsent >= 2 && sentlen[0] == 9 && sent[0][0] == 1 && sent[0][1] == 3 && sent[0][2] == 4 && crc16(sent[0], 9) == 0);
     /* Live: the live job is sent at once in its own packet, the other in the aggregated one */
-    jobs_cfg = "100 1,3,0,1,5,5,,1;1,3,50,1,5,20"; run(100); assert(nsent >= 3 && sent[0][2] == 3 && sent[0][4] == UINT16);
+    jobs_cfg = "100 1,3,0,1,5,5,,1;1,3,50,1,5,20"; run(100); assert(nsent >= 3 && sent[0][3] == 6 && sent[0][5] == UINT16);
+    /* Power Meter reset: the trigger key changes to seq << 8 | unit while the engine runs (a value present at the start does nothing) */
+    regs[0][PM_SEM & 63] = 0x1234;
+    jobs_cfg = "100 1,3,0,1,5,1"; strcpy(rm_val, "513"); rm_at = 0; run(300); assert(nwrite == 0 && rxb[3] == 0);
+    rm_at = 150; rm_new = "769"; run(400);                      /* sequence 3, unit 1 */
+    assert(nwrite == 1 && lastwn == 13 && lastw[0] == 1 && lastw[1] == 16 && lastw[2] == 0x13 && lastw[3] == 0x87 && lastw[5] == 2 && lastw[6] == 4);
+    assert(lastw[7] == 0x07 && lastw[8] == 0xe5 && lastw[9] == 0x12 && lastw[10] == 0x34);   /* [2021, semaphore] */
+    assert(rxb[3] == (3u << 16 | 1u << 8 | 1) && rxb[2] != 0);   /* done, and the job table is published */
+    rm_new = "1033"; run(400); assert(rxb[3] == (4u << 16 | 9u << 8 | 2));                      /* unit 9 does not exist: no reply to the read, no write */
+    rm_new = "1282"; run(400); assert(nwrite == 1 && rxb[3] == (5u << 16 | 2u << 8 | 1));      /* unit 2 answers */
+    ip_cfg = "1.0.1.0"; rm_new = "1537"; run(400); assert(nwrite == 0 && rxb[3] == (6u << 16 | 1u << 8 | 5)); ip_cfg = "1.0.1.1";   /* Allow External Reset is off */
+    /* polling off (Transparent mode): the engine only serves the reset, polls nothing, and gives the serial data back afterwards */
+    start_ticks = 0; rm_at = 200; rm_new = "1793"; run(400); assert(reads == 1 && nwrite == 1 && rxb[3] == (7u << 16 | 1u << 8 | 1) && rxb[0] == 0);
+    start_ticks = 1;
+    rm_at = 0; strcpy(rm_val, "0");
+    /* Modbus RTU <-> TCP bridge ("g" flag): a Modbus TCP request becomes RTU on the serial port, the reply comes back with the same transaction id */
+    jobs_cfg = "100g"; start_ticks = 1; gw_at = 50; gw_n = 12; memcpy(gw_req, (u8[]){0x12, 0x34, 0, 0, 0, 6, 1, 3, 0, 2, 0, 1}, 12);
+    run(200); gw_at = 0;
+    assert(reads == 1 && nsent == 1 && sentlen[0] == 11);
+    assert(!memcmp(sent[0], (u8[]){0x12, 0x34, 0, 0, 0, 5, 1, 3, 2, 0x3f, 0x80}, 11));
+    /* a reply nobody asked for, or a reply with a bad CRC, is dropped */
+    corrupt = 1; gw_at = 50; run(200); gw_at = 0; corrupt = 0; assert(nsent == 0);
+    jobs_cfg = "100 1,3,0,1,5,1";
     puts("modbus test OK");
 }
