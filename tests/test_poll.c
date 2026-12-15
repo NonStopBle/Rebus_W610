@@ -1,4 +1,4 @@
-/* Poll thread on the PC with stubbed firmware calls. */
+/* Poll thread on the PC with stubbed firmware calls: waits, reads the settings, hands over to the Modbus block. */
 #include <assert.h>
 #include <setjmp.h>
 #include <stdio.h>
@@ -8,33 +8,34 @@
 #include "join.h"
 static struct ram ram;
 #define RAM (&ram)
-static unsigned limit = 20, ticks, delayed, nseen, last = 1, seen[64]; static jmp_buf out; static int sent, blocked; static const char *hb = "dbg";
+static unsigned limit = 20, ticks, delayed, handed, handed_ticks; static jmp_buf out; static const char *hb = "off", *mp = "on";
 static const char *mode = "WPA3MIX";
-static void cfg_get(const char *k, char *v) { strcpy(v, !strcmp(k, "HEARTBTM") ? "10" : !strcmp(k, "HEARTBEN") ? hb : mode); }
+static void cfg_get(const char *k, char *v) { strcpy(v, !strcmp(k, "M2M_MODPOLLT") ? "10 1,3,0,1,5" : !strcmp(k, "M2M_MODPOLL") ? mp : !strcmp(k, "HEARTBEN") ? hb : mode); }
 #define fw_strcmp strcmp
-static void thread_delay(u32 t, u32 h) { delayed += t; if (++ticks == 100) { ram.log[1] = 0x5ae1; ram.log[2] = 0x600d; ram.wr = 3; } if (ticks > limit) longjmp(out, 1); }
-static int mutex_lock(void *m) { return 1; }
-static void mutex_unlock(void *m) {}
-static u32 magic = 0x58495033, port = 1;
+static void thread_delay(u32 t, u32 h) { delayed += t; if (++ticks > limit) longjmp(out, 1); }
+static u32 magic = 0x58495033, mb_magic = 0x4d425553, port = 1;
 #define XIP_MAGICW magic
-static void uart_write(u32 h, const u8 *p, int n) { unsigned a = p[2] << 8 | p[3]; if (a != last && nseen < 64) seen[nseen++] = a; last = a; sent++; }
+#define MB_MAGICW mb_magic
+static void mb_run(u32 t) { handed++; handed_ticks = t; longjmp(out, 1); }
+#define MB_RUN mb_run
 #define DATA_UART port
-#define UART_MUTEX 0
-#define TX_BLOCKED blocked
 static int beats;
 void stock_heartbeat(void) { beats++; }
 #include "init.c"
 #define flash_init poll_init
 #include "poll_join.c"
-static void run(void) { ticks = sent = delayed = nseen = 0; last = 1; memset(&ram, 0, sizeof ram); if (!setjmp(out)) poll_thread(0); }
+static void run(void) { ticks = delayed = handed = 0; memset(&ram, 0, sizeof ram); if (!setjmp(out)) poll_thread(0); }
 int main(void)
 {
-    run(); assert(sent && ram.enabled && delayed >= 500 && delayed < 600);
-    limit = 200;
-    run(); assert(ram.enabled == 1 && nseen == 3 && seen[0] == 0x5ae0 && seen[1] == 0x5ae1 && seen[2] == 0x600d);
-    magic = 0; run(); assert(!ram.enabled && !sent);
-    magic = 0x58495033; hb = "off"; run(); assert(!sent && ram.enabled);
-    hb = "dbg"; mode = "WPA2PSK"; run(); assert(sent && !ram.enabled && ram.scan && !beats);
-    hb = "on"; run(); assert(!sent && beats == 1);
+    run(); assert(handed == 1 && handed_ticks == 1 && ram.enabled && delayed == 500);   /* 10 ms interval = 1 tick, after the 5 s wait */
+    port = 0; run(); assert(!handed && delayed == 2100); port = 1;                       /* no data UART yet: keeps waiting */
+    magic = 0; run(); assert(!ram.enabled && !handed);                                  /* no flash code: idle */
+    magic = 0x58495033; mb_magic = 0; run(); assert(!handed && ram.enabled);            /* no Modbus block: idle */
+    mb_magic = 0x4d425553; mp = "off"; run(); assert(!handed && ram.enabled && !beats);   /* both off: idle */
+    mp = "on"; hb = "off"; run(); assert(handed == 1 && ram.enabled && !beats);          /* Modbus without heartbeat */
+    hb = "on"; run(); assert(handed == 1 && !beats);                                     /* Modbus has priority over heartbeat */
+    mode = "WPA2PSK"; run(); assert(handed == 1 && !ram.enabled && ram.scan);
+    mp = "off"; run(); assert(!handed && beats == 1);                                   /* heartbeat alone: the stock one */
+    hb = "off"; beats = 0; run(); assert(!handed && !beats);
     puts("poll test OK");
 }

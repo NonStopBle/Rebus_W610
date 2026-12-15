@@ -19,13 +19,20 @@ gcc -O1 -w $DEFS -DHOST -DCONFIG_SAE -DCONFIG_ECC -DCONFIG_SHA256 -I$H -I$H/util
     ../tests/test_join.c $H/../wlantest/ccmp.c $H/crypto/aes-ccm.c $S/sae.c $S/sha256.c $U/uECC.c $PEER -lcrypto -o test_join
 ./test_join
 gcc -w -I../src ../tests/test_poll.c -o test_poll && ./test_poll
+gcc -w -I../src ../tests/test_modbus.c -o test_modbus && ./test_modbus
 gcc -w -I../src ../tests/test_beat.c -o test_beat && ./test_beat
+gcc -Wall -I../src ../tests/test_jobs.c -o test_jobs && ./test_jobs
 [ "$1" = test ] && exit
 
 echo "== flash code (SAE, 4-way handshake, protected frames)"
 ${CROSS}gcc $FFLAGS -Wl,--gc-sections -Wl,--build-id=none -Wl,-e,sae_send -T ../src/flash.ld \
     ../src/entry.S ../src/join.c ../src/init.c ../src/beat.c ../src/mem.c $S/sae.c $S/sha256.c $U/uECC.c -lgcc -o flash.elf
 ${CROSS}objcopy -O binary -j .text flash.elf flash.bin
+
+echo "== Modbus block (8192 bytes just before the flash code)"
+${CROSS}gcc $CFLAGS -ffunction-sections -fno-builtin -I../src -Wl,--build-id=none -Wl,-e,modbus_run -T ../src/modbus.ld \
+    ../src/modbus_entry.S ../src/modbus.c -lgcc -o modbus.elf
+${CROSS}objcopy -O binary -j .text modbus.elf modbus.bin
 
 echo "== RAM code (poll thread and hook stubs)"
 ${CROSS}gcc $CFLAGS -I../src -Wl,--build-id=none -T ../src/poll.ld ../src/poll_join.c ../src/hooks.S -o poll_join.elf
@@ -36,3 +43,4 @@ python3 -I ../tools/build/check_flash.py
 python3 -I ../tools/build/patch_join.py
 python3 -I ../tools/build/mkupload_join.py
 sha256sum upload_join.img
+cp upload_join.img wpa3_full_patch.img

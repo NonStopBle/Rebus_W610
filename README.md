@@ -2,7 +2,7 @@
 
 <img src="asset/w610_case.png" width="300" alt="USR-W610 serial-to-WiFi converter">
 
-# Rebus_W610/Universal_Converter
+# USR_W610/Universal_Converter
 
 A study on adding on-device Modbus polling and WPA3 to the USR-W610 by
 patching its stock firmware.
@@ -25,7 +25,7 @@ The USR-W610 is an older serial-to-WiFi converter that has no Modbus polling of
 its own. In our setup the server had to send every request over the network and
 wait for each reply, and we saw high latency and jitter. Our aim is to move the
 polling into the converter itself and to manage it there, following the design
-of our ESP32-based Rebus Converter.
+of our ESP32-based USR Converter.
 
 No source code or SDK was available, so we worked on the binary. We read the
 flash over SPI, analysed the firmware and patched our own code into it. We found
@@ -53,7 +53,7 @@ some are from single trials, so they should be read with that in mind.
 | Rate | Interval in ms, 10 ms steps; 10 ms gives about 100 requests per second |
 | Start | About 5 s after the serial port is ready |
 | Replies | Forwarded to TCP 8899 |
-| Managed on the device | Web page: Debug COM on/off and the interval (restart to apply) |
+| Managed on the device | Application page: "Modbus Polling" panel (switch, interval, job table); no Debug COM box any more |
 
 Measured on 2026-12-13, before the WPA3 work: 6000 requests in 60 s, 10.0 ms
 between requests typically and 14.7 ms at worst, and 2000 of 2000 replies
@@ -70,7 +70,7 @@ In the current build the polled register address also reports WPA3 status codes
 | Block Ack reply encrypted on WPA3 | Ping replies over 60 ms fell from about 27 % to 2.1 % |
 
 We did not measure server-side polling against on-device polling, so there is no
-number for that gain. Packing many values into one packet, as Rebus does, is not
+number for that gain. Packing many values into one packet, as USR does, is not
 done yet.
 
 ### WPA3
@@ -78,24 +78,24 @@ done yet.
 The board joins WPA3-Personal and WPA2/WPA3 mixed networks, chosen on its web
 page. Details: [WPA3 firmware](#wpa3-firmware).
 
-### Toward Rebus
+### Toward USR
 
-| Rebus feature | On the W610 |
+| USR feature | On the W610 |
 |---|---|
-| Autonomous Modbus polling | Done, one fixed request |
+| Autonomous Modbus polling | Done: up to 64 jobs, function codes 1-4, batch reads, replies checked (docs/MODBUS.md) |
 | Settings managed on the device | Partial: interval and on/off |
-| Multiple jobs, data types, reply decoding | Not yet |
-| One aggregated packet over TCP/UDP, MQTT | Not yet |
+| Multiple jobs, data types, reply decoding | Done: jobs typed in the Heartbeat Packet Data box (about 7 jobs), INT/UINT/FLOAT 8-64 bit, register linking |
+| One aggregated packet over TCP/UDP, MQTT | USR packet over the TCP server (port 8899) works; UDP and MQTT not yet |
 | Live values, data logger, discovery | Not yet |
 | LoRaWAN and LoRa mesh | Not yet, needs extra hardware |
 
 Everything is on this page:
 
-1. [Features: Modbus polling, packet sending, WPA3, Rebus](#features)
+1. [Features: Modbus polling, packet sending, WPA3, USR](#features)
 2. [WPA3 firmware: install, changes, test results](#wpa3-firmware)
 3. [Method and observations](#method-and-observations)
 4. [Main tasks, done and not done](#main-tasks)
-5. [What the Rebus converter is](#what-the-rebus-converter-is)
+5. [What the USR converter is](#what-the-usr-converter-is)
 6. [Folder layout](#layout), [the device](#the-device), [start from zero](#start-from-zero)
 7. [Developing](#developing) and the [technical reference](#technical-reference-wpa3)
 
@@ -290,7 +290,7 @@ Please record failed attempts as well.
 ## Main tasks
 
 `[X]` = implemented and seen working on the board. `[ ]` = not done; "partial" or "needs test"
-says how far it is. Compared with the Rebus sources on 2026-12-14.
+says how far it is. Compared with the USR sources on 2026-12-14.
 
 ### Goal 1 (main): WPA3
 
@@ -310,7 +310,7 @@ says how far it is. Compared with the Rebus sources on 2026-12-14.
 - [X] Router restart and rekey tests
 - [ ] Power cycle test on the current build
 
-### Goal 2: behave like Rebus
+### Goal 2: behave like USR
 
 #### Foundation
 - [X] Room for our code (little is left)
@@ -331,7 +331,7 @@ says how far it is. Compared with the Rebus sources on 2026-12-14.
 - [ ] Transparent TCP/UDP to serial (partial: stock feature, UDP not tested)
 - [ ] Modbus TCP to Modbus RTU mode
 - [ ] Switch cleanly between transparent, Modbus TCP and polling
-- [ ] Aggregated data packet over TCP/UDP, same format as Rebus
+- [ ] Aggregated data packet over TCP/UDP, same format as USR
 - [ ] MQTT publish and subscribe with topic mapping
 
 #### Configuration and web page
@@ -362,19 +362,19 @@ says how far it is. Compared with the Rebus sources on 2026-12-14.
 
 1. Fix or bound the hang.
 2. Receive replies, then jobs and decoding.
-3. Aggregated packet: the first point where the W610 sends data like Rebus.
+3. Aggregated packet: the first point where the W610 sends data like USR.
 4. Saving and web editing of jobs.
 5. MQTT, logger and the rest.
 
-## What the Rebus converter is
+## What the USR converter is
 
-Rebus Converter is our own ESP32 replacement for the USR-W610: an industrial
+USR Converter is our own ESP32 replacement for the USR-W610: an industrial
 TCP/IP to RS485/RS232 Modbus gateway. It polls the slave devices by itself and pushes the
 data to a server, so the server does not have to poll. It is the model for Goal 2 here. It has
 its own source code (C++, PlatformIO, Arduino), so none of it runs on the W610 as is.
 
-This summary comes from the Rebus project's documents and sources (read 2026-12-14); we did
-not run Rebus to check it.
+This summary comes from the USR project's documents and sources (read 2026-12-14); we did
+not run USR to check it.
 
 ### Three working modes
 
@@ -386,7 +386,7 @@ not run Rebus to check it.
 
 ### Features
 
-| Area | What Rebus does |
+| Area | What USR does |
 |---|---|
 | Modbus jobs | Several devices and jobs added while running, function codes 01-06, 0F and 10, CRC16 |
 | Data types | INT, UINT and FLOAT from 8 to 64 bit; registers can be copied from another device ("Copy Registers From") |
@@ -415,7 +415,7 @@ not run Rebus to check it.
 All have 4 MB of flash. The W610 has 2 MB and no LoRa radio, so LoRa needs extra hardware and
 the logger can keep far less history.
 
-### Not finished in Rebus itself
+### Not finished in USR itself
 
 Ethernet bridge and router modes (not implemented), what to do with a LoRaWAN downlink, and
 multi-user account management. These are not W610 targets for now.

@@ -1,0 +1,70 @@
+<style>
+/* Page header: h1, intro p, hr */
+h1{background:#252525;color:#e0e0e0;font-size:18px;font-weight:600;padding:14px 18px;margin:10px 0 0;border:1px solid #383838;border-bottom:0;text-transform:uppercase;letter-spacing:.5px}
+h1+p{background:#252525;color:#b0b0b0;font-size:12px;padding:8px 18px;margin:0;border:1px solid #383838;border-bottom:0}
+hr{margin:0;padding:0;border:none;height:1px;background:#383838}
+/* Forms as cards */
+form>table{width:540px;background:#252525;color:#e0e0e0;font:12px 'Segoe UI',Roboto,Arial,sans-serif;border:1px solid #383838;border-bottom:0;border-collapse:separate;border-spacing:0;padding:18px 18px 4px;margin:10px 0 0;text-align:left}
+form>table td{background:0;border:0;border-top:1px solid #333;color:#e0e0e0;padding:8px 4px;font:inherit}
+form>table td.title{border:0;border-bottom:1px solid #383838;padding:0 0 10px;margin:0;font-size:14px;font-weight:600;text-transform:uppercase;letter-spacing:.5px}
+form>table td.head{color:#b0b0b0;font-weight:400}
+form>table input,form>table select,form>table textarea{background:#2c2c2c;color:#e0e0e0;border:1px solid #383838;border-radius:2px;padding:6px;font:inherit}
+form>table input:focus,form>table select:focus,form>table textarea:focus{border-color:#3a8eba;outline:0}
+form>p{display:none}
+form>center{width:540px;box-sizing:border-box;background:#252525;border:1px solid #383838;border-top:0;padding:10px 18px 16px;margin:0 0 10px;text-align:right}
+form>center input{background:#3a8eba;color:#fff;border:0;border-radius:2px;padding:6px 14px;font:700 11px 'Segoe UI',Roboto,Arial,sans-serif;text-transform:uppercase;cursor:pointer;width:auto}
+form>center input+input,form>center input:last-child{background:#444}
+#mb{width:540px;box-sizing:border-box;background:#252525;color:#e0e0e0;font:12px 'Segoe UI',Roboto,Arial,sans-serif;border:1px solid #383838;padding:18px;margin:10px 0;text-align:left}
+#mb *{box-sizing:border-box;font:inherit}
+#mb h3{color:#e0e0e0;margin:0 0 14px;padding-bottom:10px;border-bottom:1px solid #383838;font-size:14px;font-weight:600;text-transform:uppercase;letter-spacing:.5px}
+#mb .r{display:flex;align-items:center;margin:0 0 10px}
+#mb .r b{width:180px;font-weight:400;color:#b0b0b0}
+#mb small{margin-left:10px;color:#777}
+#mb input,#mb select{background:#2c2c2c;color:#e0e0e0;border:1px solid #383838;border-radius:2px;padding:6px;margin:0}
+#mb input:focus,#mb select:focus{border-color:#3a8eba;outline:0}
+#mb .sh{margin:16px 0 12px;padding:12px 0 6px;border-top:1px dashed #444;border-bottom:1px dashed #444;color:#3a8eba;font-weight:700;text-transform:uppercase;display:flex;justify-content:space-between;align-items:center}
+#mb .mc{background:#2a2a2a;border:1px solid #383838;margin-bottom:14px}
+#mb .mh{background:#333;padding:8px 12px;display:flex;align-items:center;gap:6px;border-bottom:1px solid #383838}
+#mb .mh input{width:60px;text-align:center;color:#3a8eba;font-weight:700;background:0;border:0;border-bottom:1px solid #555;border-radius:0}
+#mb .mh em{margin-left:auto}
+#mb table{table-layout:fixed;width:100%;border-collapse:collapse;margin:0;border:0}
+#mb th{background:#222;color:#b0b0b0;text-align:left;padding:7px 6px;border:0}
+#mb td{background:#2a2a2a;padding:3px 4px;border:0;border-top:1px solid #333;color:#666}
+#mb td input,#mb td select{width:100%;background:0;border:0;padding:5px 2px}
+#mb td input:focus,#mb td select:focus{background:#222}
+#mb .b{background:#3a8eba;color:#fff;border:0;border-radius:2px;padding:6px 14px;font-size:11px;font-weight:700;text-transform:uppercase;cursor:pointer;width:auto}
+#mb .b:hover{background:#2f7aa1}
+#mb .g{background:#444}
+#mb .x{background:0;border:1px solid #d32f2f;color:#d32f2f}
+#mb .bar{display:flex;justify-content:space-between;align-items:center;margin-top:18px;padding-top:14px;border-top:1px solid #383838}
+#mb .pv{flex:1;margin-right:12px;font:11px monospace;color:#3a8eba;word-break:break-all}
+#mb .e{color:#f66}
+#mb h3 i{float:right;font-style:normal;font-size:11px;color:#e6a23c;text-transform:none}
+#mb p{margin:-4px 0 10px;color:#777;font-size:11px}
+#mb .bar{margin-top:14px}
+#mb.si .ev{display:none}
+#mb .k{margin-top:14px;padding-top:14px;border-top:1px solid #383838}
+</style>
+<form method=post name=form_modbuspoll_setting>
+<div id=mb>
+<h3>Application Settings<i id=ms>&#9679; SAVED</i></h3>
+<div class=r><b>App Mode :</b><select id=mm onChange=mbEn()><option value=0>TRANSPARENT<option value=5>MODBUS RTU&lt;-&gt;TCP<option value=1>SERIAL COMMAND<option value=4>HTTPD CLIENT<option value=a>APPLICATION</select></div>
+<div class=bar><span></span><button type=button class=b onClick=mbSave()>Save</button></div>
+<div id=mbp>
+<h3 class=k>Modbus Polling Configuration</h3>
+<div class=r><b>Output Method :</b><select disabled><option>TCP/UDP (Fast)</select></div>
+<p>Uses the sockets of Network A / B Setting. One packet per cycle.</p>
+<div class=r><b>Output Package :</b><select id=mbg onChange=mbPv()><option value=a>Aggregated Data Packet (Fast)<option value=t>Transparent Package</select></div>
+<div class=r><b>Polling Mode :</b><select id=mbb onChange=mbPv()><option value=b>BATCH<option value=s>SINGLE</select></div>
+<div class=r><b>Encryption :</b><select disabled><option>None (default, no encryption)</select></div>
+<div class=r><b>Pulling Interval (ms) :</b><input id=mbd type=number style=width:90px onInput=mbPv()></div>
+<div class=r><b>Same Interval? :</b><select id=mbs onChange=mbPv()><option value=y>YES<option value=n>NO</select></div>
+<div class=bar><span></span><button type=button class=b onClick=mbSave()>Save</button></div>
+<div class=sh><span>Modbus Registry Table</span><button type=button class=b onClick=mbNew()>+ Add Device</button></div>
+<div id=mbc></div>
+<div class=r><b>Capacity Usage :</b><span id=mbk></span></div>
+<div class=bar><div id=mbv class=pv></div><button type=button class=b onClick=mbSave()>Save</button></div>
+</div>
+<input type=hidden name=ModbusPoll_Time id=ModPollT_Time_id><input type=hidden name=modbuspoll_en><input type=hidden name=Data_Transfor_Mode>
+</div>
+</form>

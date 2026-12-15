@@ -20,7 +20,7 @@
 #define LIST_MUTEX   ((void *)0x802b8194)
 #define SOCKS        0x802bb418u        /* TCP server's client sockets */
 
-static void to_net(const u8 *d, int n)
+void to_net(const u8 *d, int n)
 {
     mutex_lock((void *)0x802b8258);
     u32 one = W32(0x8023eab0);
@@ -54,7 +54,6 @@ static void to_net(const u8 *d, int n)
         if (s && NET_STATE == 2)
             alt_send(s, d, n);
     }
-    fw_log("Head beat\n");
 }
 
 void stock_heartbeat(void)
@@ -93,6 +92,7 @@ void stock_heartbeat(void)
             if (B8(0x8024b311) == 1) { LAST = fw_time(0); B8(0x8024b311) = 0; continue; }
             if ((now = fw_time(0)) < every + LAST) continue;
             to_net(data, len);
+            fw_log("Head beat\n");
             LAST = now;
         }
     }

@@ -1,0 +1,103 @@
+<style>
+#mb{width:540px;box-sizing:border-box;background:#252525;color:#e0e0e0;font:12px 'Segoe UI',Roboto,Arial,sans-serif;border:1px solid #383838;padding:18px;margin:10px 0;text-align:left}
+#mb *{box-sizing:border-box;font:inherit}
+#mb h3{color:#e0e0e0;margin:0 0 14px;padding-bottom:10px;border-bottom:1px solid #383838;font-size:14px;font-weight:600;text-transform:uppercase;letter-spacing:.5px}
+#mb .r{display:flex;align-items:center;margin:0 0 10px}
+#mb .r b{width:180px;font-weight:400;color:#b0b0b0}
+#mb small{margin-left:10px;color:#777}
+#mb input,#mb select{background:#2c2c2c;color:#e0e0e0;border:1px solid #383838;border-radius:2px;padding:6px;margin:0}
+#mb input:focus,#mb select:focus{border-color:#3a8eba;outline:0}
+#mb .sh{margin:16px 0 12px;padding:12px 0 6px;border-top:1px dashed #444;border-bottom:1px dashed #444;color:#3a8eba;font-weight:700;text-transform:uppercase;display:flex;justify-content:space-between;align-items:center}
+#mb .mc{background:#2a2a2a;border:1px solid #383838;margin-bottom:14px}
+#mb .mh{background:#333;padding:8px 12px;display:flex;align-items:center;gap:6px;border-bottom:1px solid #383838}
+#mb .mh input{width:60px;text-align:center;color:#3a8eba;font-weight:700;background:0;border:0;border-bottom:1px solid #555;border-radius:0}
+#mb .mh em{margin-left:auto}
+#mb table{table-layout:fixed;width:100%;border-collapse:collapse;margin:0;border:0}
+#mb th{background:#222;color:#b0b0b0;text-align:left;padding:7px 6px;border:0}
+#mb td{background:#2a2a2a;padding:3px 4px;border:0;border-top:1px solid #333;color:#666}
+#mb td input,#mb td select{width:100%;background:0;border:0;padding:5px 2px}
+#mb td input:focus,#mb td select:focus{background:#222}
+#mb .b{background:#3a8eba;color:#fff;border:0;border-radius:2px;padding:6px 14px;font-size:11px;font-weight:700;text-transform:uppercase;cursor:pointer;width:auto}
+#mb .b:hover{background:#2f7aa1}
+#mb .g{background:#444}
+#mb .x{background:0;border:1px solid #d32f2f;color:#d32f2f}
+#mb .bar{display:flex;justify-content:space-between;align-items:center;margin-top:18px;padding-top:14px;border-top:1px solid #383838}
+#mb .pv{flex:1;margin-right:12px;font:11px monospace;color:#3a8eba;word-break:break-all}
+#mb .e{color:#f66}
+#mb h3 i{float:right;font-style:normal;font-size:11px;color:#e6a23c;text-transform:none}
+#mb p{margin:-4px 0 10px;color:#777;font-size:11px}
+#mb .bar{margin-top:14px}
+#mb.si .ev{display:none}
+#mb .k{margin-top:14px;padding-top:14px;border-top:1px solid #383838}
+</style>
+<form onsubmit="return false"><div id=mb>
+<h3>USR Modbus<i id=ms>&#9679; ...</i></h3>
+<div class=r><b>Polling :</b><select id=mm onChange=mbEn()><option value=a>ON<option value=0>OFF</select></div>
+<div id=mbp>
+<div class=r><b>Output Package :</b><select id=mbg onChange=mbPv()><option value=a>Aggregated Data Packet (Fast)<option value=t>Transparent Package</select></div>
+<div class=r><b>Polling Mode :</b><select id=mbb onChange=mbPv()><option value=b>BATCH<option value=s>SINGLE</select></div>
+<div class=r><b>Pulling Interval (ms) :</b><input id=mbd type=number style=width:90px onInput=mbPv()></div>
+<div class=r><b>Same Interval? :</b><select id=mbs onChange=mbPv()><option value=y>YES<option value=n>NO</select></div>
+<div class=sh><span>Modbus Registry Table</span><button type=button class=b onClick=mbNew()>+ Add Unit ID</button></div>
+<div id=mbc></div>
+<div class=r><b>Capacity Usage :</b><span id=mbk></span></div>
+<div class=sh><span>Live</span></div><table id=lv></table>
+</div>
+<div class=bar><div id=mbv class=pv></div><button type=button class=b onClick=mbSave()>Save</button></div>
+</div></form>
+<script>
+/* SHIM: api.get() -> Promise({en,text}); api.set({en,text}) -> Promise; api.live(cb) calls cb({name:value}) */
+var api=(function(){
+function g(p){return new Promise(function(o,e){var q=new XMLHttpRequest();q.open("GET",p);q.onload=function(){q.status<300?o(q.responseText):e("HTTP "+q.status)};q.onerror=function(){e("no link")};q.send()})}
+function v(t,n,i){var m=new RegExp("addCfg\\('"+n+"',"+i+",'([^']*)'").exec(t);return m?m[1]:""}
+return{get:function(){return g("app_config.html").then(function(t){return{en:v(t,"modbuspoll_en","0x123e0200"),text:v(t,"ModbusPoll_Time","0x123f0200")}})},
+set:function(d){return new Promise(function(o,e){var q=new XMLHttpRequest();q.open("POST","do_cmd.html");q.setRequestHeader("Content-Type","application/x-www-form-urlencoded");q.onload=function(){q.status<300?o():e("HTTP "+q.status)};q.onerror=function(){e("no link")};
+q.send("CMD=Application&GO=app_config.html&SET0="+0x123e0200+"="+d.en+"&SET1="+0x123f0200+"="+encodeURIComponent(d.text))})},
+live:function(cb){cb({})}}})();
+</script>
+<script>
+var mbK,MT="INT8 INT16 INT32 INT64 UINT8 UINT16 UINT32 UINT64 FLOAT16 FLOAT32 FLOAT64".split(" "),MS=[1,2,4,8,1,2,4,8,2,4,8],MF="Coils|Discrete In|Holding|Input Reg|Write Coil|Write Reg|Write Coils|Write Regs".split("|"),MV=[1,2,3,4,5,6,15,16],MX=80;
+function mbE(i){return document.getElementById(i)}
+function mbO(a,v,V){for(var s="",i=0,k;i<a.length;i++){k=V?V[i]:i;s+="<option value="+k+(k==v?" selected":"")+">"+(V?(k<10?"0":"")+k+" ":"")+a[i]}return s}
+function mbT(c){return c.getElementsByTagName("table")[0]}
+function mbV(c){return+c.getElementsByTagName("input")[0].value}
+function mbC(b){return b.parentNode.parentNode.parentNode}
+function mbEn(){mbE("mbp").style.display=mbE("mm").value=="a"?"":"none"}
+function mbCard(s){var c=document.createElement("div"),k="<button type=button class='b ",m=" onClick=mb";c.className="mc";
+c.innerHTML="<div class=mh>Unit ID <input type=number value="+s+" onInput=mbPv()><em>"+k+"g'"+m+"Row(mbC(this))>+ Job</button> "+k+"g'"+m+"Dup(mbC(this))>Copy</button> "+k+"x'"+m+"Del(mbC(this))>Remove</button></em></div><table><tr><th width=26>Job<th>Function<th width=56>Addr<th width=40>Qty<th width=80>Type/Value<th class=ev width=60>Every ms<th width=36>Live/Once<th width=34></table>";
+mbE("mbc").appendChild(c);return c}
+function mbRow(c,d){var r=mbT(c).insertRow(-1),x="<td><td>",n="<input type=number onInput=mbPv() ";d=d||{f:3,a:0,n:1,t:5};
+if(d.L){r.L=d.L;x+="<td colspan=5>"}
+else x+="<td>"+n+"value="+d.a+"><td>"+n+"value="+d.n+"><td><td class=ev>"+n+"step=10 value="+(d.e||"")+"><td><input type=checkbox onClick=mbPv()>";
+r.innerHTML=x+"<td><button type=button class='b x' onClick=mbX(this)>x</button>";
+if(!d.L){r.cells[1].innerHTML="<select onChange=mbFn(this)>"+mbO(MF,d.f,MV)+"</select>";mbFc(r.cells,d)}
+mbPv();return r}
+function mbFc(q,d){q[4].innerHTML=d.f>4?"<input type=number onInput=mbPv() value="+(d.v||0)+">":"<select onChange=mbTy(this)>"+mbO(MT,d.t)+"</select>";q[6].firstChild.checked=!!d.l}
+function mbFn(s){var q=s.parentNode.parentNode.cells,f=+s.value;mbFc(q,{f:f,t:5});if(f==5||f==6)q[3].firstChild.value=1;mbPv()}
+function mbTy(s){var q=s.parentNode.parentNode.cells,n=q[3].firstChild;if(q[1].firstChild.value>2&&n.value*2<MS[s.value])n.value=Math.ceil(MS[s.value]/2);mbPv()}
+function mbX(b){b=b.parentNode.parentNode;b.parentNode.removeChild(b);mbPv()}
+function mbDel(c){c.parentNode.removeChild(c);mbPv()}
+function mbNext(){var m=0,C=mbE("mbc").childNodes;for(var i=0;i<C.length;i++)m=Math.max(m,mbV(C[i]));return m+1}
+function mbNew(){mbRow(mbCard(mbNext()))}
+function mbDup(c){var o=mbCard(mbNext()),t=mbT(c);for(var i=1,r;i<t.rows.length;i++){r=t.rows[i];if(r.L||r.cells[1].firstChild.value<5)mbRow(o,{L:r.L||r})}}
+function mbOut(){var o=[],k=0,d=+mbE("mbd").value,Z,C=mbE("mbc").childNodes;if(!(d>9&&d<65536))throw"Interval 10-65535 ms";
+for(var i=0;i<C.length;i++){var s=mbV(C[i]),t=mbT(C[i]);if(!(s>0&&s<248))throw"Slave 1-247";
+for(var j=1;j<t.rows.length;j++){var r=t.rows[j],q=r.cells,w="Slave "+s+" job "+j+": ";r.I=k;q[0].innerHTML=k++;
+if(r.L){if(!r.L.parentNode||!(r.L.I<r.I))throw w+"source missing or below";q[2].innerHTML="same as job "+r.L.I;o.push("L"+r.L.I+","+s);continue}
+var f=+q[1].firstChild.value,a=+q[2].firstChild.value,n=+q[3].firstChild.value,y=+q[4].firstChild.value,v=mbE("mbs").value=="n"?q[5].firstChild.value:0,l=q[6].firstChild.checked,W=f>4;
+if(!(a>=0&&a<65536&&n>0&&n<(f==15?33:f==16?9:126)))throw w+"addr 0-65535, qty 1-"+(f==15?32:f==16?8:125);
+if(W&&!(y>=0&&y<4294967296))throw w+"value 0-4294967295";
+if(f>2&&f<5&&n*2<MS[y])throw w+MT[y]+" needs qty "+Math.ceil(MS[y]/2);
+Z=[s,f,a,n,W?5:y,W&&l?0:v?Math.round(v/10):"",W?y:"",!W&&l?1:""];while(Z[Z.length-1]==="")Z.pop();o.push(Z.join(","))}}
+mbK=k;if(k>64)throw"At most 64 jobs";d+=(mbE("mbb").value=="s"?"s":"")+(mbE("mbg").value=="t"?"t":"");return o.length?d+" "+o.join(";"):""+d}
+function mbPv(){var v=mbE("mbv"),s;mbE("mb").className=mbE("mbs").value=="y"?"si":"";try{s=mbOut();if(s.length>MX)throw s.length+" of "+MX+" characters";v.className="pv";v.innerHTML=s;mbE("mbk").innerHTML=mbK+" / 64 jobs, "+s.length+" / "+MX+" characters";mbE("ms").innerHTML="&#9679; UNSAVED"}catch(x){v.className="pv e";v.innerHTML=x;return 0}return s}
+function mbSave(){var s=mbPv(),a=mbE("mm").value=="a";if(s===0)return;if(a&&s.indexOf(" ")<0){mbE("mbv").className="pv e";mbE("mbv").innerHTML="Add a job first";return}
+mbE("ms").innerHTML="&#9679; SAVING";api.set({en:a?"on":"off",text:s}).then(function(){mbE("ms").innerHTML="&#9679; SAVED"},function(x){mbE("ms").innerHTML="&#9679; FAILED";mbE("mbv").className="pv e";mbE("mbv").innerHTML=x})}
+function mbInit(){api.get().then(function(g){var p=(g.text||"200").split(" "),J=(p[1]||"").split(";"),R=[],c,i,x,s,l;
+mbE("mm").value=g.en=="on"?"a":"0";mbE("mbc").innerHTML="";mbE("mbd").value=parseInt(p[0])||200;mbE("mbb").value=/s/.test(p[0])?"s":"b";mbE("mbg").value=/t/.test(p[0])?"t":"a";mbE("mbs").value="y";
+for(i=0;i<J.length;i++){x=J[i].split(",");if(x.length<2)continue;l=x[0].charAt(0)=="L";s=+x[l?1:0];c=mbE("mbc").lastChild;if(!c||mbV(c)!=s)c=mbCard(s);
+if(x[l?2:5]&&!(x[1]>4&&x[5]==0))mbE("mbs").value="n";R.push(l?mbRow(c,{L:R[+x[0].slice(1)]}):mbRow(c,{f:+x[1],a:+x[2],n:+x[3],t:+x[4],e:x[5]*10,v:+x[6],l:x[1]>4?x[5]==="0":x[7]==1}))}
+mbEn();mbPv();mbE("ms").innerHTML="&#9679; SAVED";api.live(mbLive)},function(x){mbE("ms").innerHTML="&#9679; "+x})}
+function mbLive(d){var s="";for(var k in d)s+="<tr><td>"+k+"<td>"+d[k];mbE("lv").innerHTML=s||"<tr><td>no data"}
+</script>
+<script>mbInit()</script>

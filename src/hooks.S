@@ -202,6 +202,50 @@ stub_batx:
     jr    $t9
     nop
 
+/* Tap on the stock serial thread (uart_thread, 0x80023900): replaces the first two instructions of the function that
+ * sends received serial data to the network (0x800207d8, a0 data, a1 length). While the Modbus engine is active
+ * (word 0 of rxb) and the caller is uart_thread, the bytes go into the ring in rxb and are not forwarded; every
+ * other call runs the stock function after its two replaced instructions. Only t0-t8 are used. */
+.globl stub_rx
+stub_rx:
+    lui   $t0, 0x8002
+    addiu $t0, $t0, -0x5c28       /* rxb = 0x8001a3d8: +0 active, +4 bytes written, +16 ring of 128 bytes */
+    lw    $t1, 0($t0)
+    beqz  $t1, 9f
+    lui   $t5, 0x8002
+    ori   $t5, $t5, 0x3900
+    subu  $t5, $ra, $t5           /* caller inside uart_thread (0x80023900-0x80024180)? */
+    sltiu $t6, $t5, 0x880
+    beqz  $t6, 9f
+    sltiu $t6, $a1, 513
+    beqz  $t6, 9f
+    lw    $t2, 4($t0)
+    move  $t4, $a0
+    addu  $t3, $a0, $a1
+1:  beq   $t4, $t3, 2f
+    nop
+    lbu   $t7, 0($t4)
+    andi  $t8, $t2, 127
+    addu  $t8, $t8, $t0
+    sb    $t7, 16($t8)
+    addiu $t2, $t2, 1
+    b     1b
+    addiu $t4, $t4, 1
+2:  sw    $t2, 4($t0)
+    jr    $ra
+    move  $v0, $zero
+9:  lui   $v0, 0x8025             /* the two replaced instructions */
+    lw    $v1, -19724($v0)
+    lui   $t9, 0x8002
+    ori   $t9, $t9, 0x07e0        /* 0x800207e0 */
+    jr    $t9
+    nop
+
+.section .rxbuf,"aw"
+.globl rxb
+rxb:
+    .space 144
+
 .section .slot,"aw"
 .globl batx_slot
 batx_slot:

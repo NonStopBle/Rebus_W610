@@ -808,7 +808,7 @@ five times. It has not been done on the 2026-12-15 build. Say so in the log unti
 | Non-English web pages | not patched | Only the English pages carry the WPA3 choices |
 | Other firmware versions | untested | Addresses are for 7.03T. Re-derive with section 3 |
 | Auto Block Ack (own AddBA request) | `AutoBA` set to 0 on our board | Only the response is protected; if enabled, the board's own request would go out unencrypted |
-| Rebus features (Goal 2) | see `TASKS.md` | One fixed Modbus request is the current state |
+| USR features (Goal 2) | see `TASKS.md` | One fixed Modbus request is the current state |
 
 ### 11.1 If you are handing this to someone new, tell them
 

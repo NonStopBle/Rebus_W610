@@ -8,7 +8,7 @@ under `archive/`.
 ## Where we started
 
 We had a USR-W610, a small serial-to-WiFi box. We wanted two things: join **WPA3** networks
-(the main goal) and behave like our Rebus converter. We had no source code and no serial
+(the main goal) and behave like our USR converter. We had no source code and no serial
 console, because connecting TX/RX did not work.
 
 ## Chapter 1: Getting into the flash (12-12)

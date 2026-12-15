@@ -17,7 +17,7 @@ If it loops: stop using the reserve; place code over unused stock functions inst
 Result 2026-12-13: `upload_pad.img` boot looped on its first boot (web upload; confirmed by the user). No added thread code in it, so padding + raised heap is enough to cause the loop (one trial). Do not use the reserve. Restore with `w610_modbus/restore.py --fast` in tmux, then web-upload v5.
 
 ## Reusing stock code (2026-12-14, `w610_space/`, not yet run on the board)
-Keeps unpacked size equal to stock. The FTP upgrade and remote monitor threads are not needed for Rebus.
+Keeps unpacked size equal to stock. The FTP upgrade and remote monitor threads are not needed for USR.
 - Dead blocks: 0x8001a498-0x8001bc2c (6036 B) and 0x8001f508-0x8001fd28 (2080 B), 8116 B in total.
 - `build.py` = v5 + those five threads not created + blocks filled with `break`. It checks that no static
   jump, branch, address or data word points into the blocks; the thread handles have no other users.

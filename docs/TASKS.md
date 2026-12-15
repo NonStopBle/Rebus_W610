@@ -1,7 +1,7 @@
 # Main tasks
 
 `[X]` = implemented and seen working on the board. `[ ]` = not done; "partial" or "needs test" `[*]` = skipped, not done or not tested (reason on the line).
-says how far it is. Compared with the Rebus sources on 2026-12-14.
+says how far it is. Compared with the USR sources on 2026-12-14.
 
 ## Goal 1 (main): WPA3
 
@@ -24,7 +24,7 @@ says how far it is. Compared with the Rebus sources on 2026-12-14.
 - [*] Power cycle test on the current build (needs unplugging the board)
 - [*] Rare hang from 2026-12-14: not seen again, cause unknown
 
-## Goal 2: behave like Rebus
+## Goal 2: behave like USR
 
 ### Foundation
 - [X] Room for our code (little is left)
@@ -45,7 +45,7 @@ says how far it is. Compared with the Rebus sources on 2026-12-14.
 - [ ] Transparent TCP/UDP to serial (partial: stock feature, UDP not tested)
 - [ ] Modbus TCP to Modbus RTU mode
 - [ ] Switch cleanly between transparent, Modbus TCP and polling
-- [ ] Aggregated data packet over TCP/UDP, same format as Rebus
+- [ ] Aggregated data packet over TCP/UDP, same format as USR
 - [ ] MQTT publish and subscribe with topic mapping
 
 ### Configuration and web page
@@ -72,10 +72,56 @@ says how far it is. Compared with the Rebus sources on 2026-12-14.
 - [ ] LoRa mesh
 - [ ] OLED status display
 
+## Modbus like USR: step list (started 2026-12-15)
+
+Tested on the board with a simulated Modbus RTU slave (slaves 1-3) on the TTL adapter at the data UART
+(`tools/test/modbus_slave.py`) and a packet decoder on TCP 8899 (`tools/test/usr_rx.py`).
+Image: `build/wpa3_full_patch.img`. Code layout and the serial tap: `docs/MODBUS.md`.
+
+1. [X] Host job engine `src/jobs.h`, tests `tests/test_jobs.c`, `tests/test_modbus.c`: 64-job table, per-job intervals, request frames, reply checks, USR data types
+2. [X] Receive on the board: tap on the stock serial thread (`stub_rx`), timeout, CRC check
+3. [X] Job table on the board: scheduler, batch reads of neighbouring registers of one slave (seen on the slave: one read for two jobs)
+4. [X] Register linking ("Copy Registers From"): `L2,3` copies job 2 for slave 3
+5. [X] Aggregated USR packet to TCP 8899 (all jobs updated -> one packet, 94 packets in 45 s, none bad); not yet tried over UDP or the second socket
+6. [*] Jobs from the web page: the "Heartbeat Packet Data" box (80 characters, about 7 jobs) in Debug COM mode. Not yet: save to its own flash area, job page, live values, login
+7. [*] Write functions 05/06/0F/10, Unit ID per device, SINGLE/BATCH, Live tag, Transparent Package: built, PC tests and panel in Chrome pass; not flashed, not tried on the board (see docs/MODBUS.md). Parked by the user: MQTT, LoRaWAN, LoRa Mesh, AES-256
+8. [ ] Power meter reset (PM2200/PM5500), MQTT, data logger: no room left in the image (233 bytes), needs space first
+
+## USR web UI on the W610 (added 2026-12-15, in progress)
+
+Wanted by the user: ONE USR page (`USR_Adapter_Firmware/index.html.gz` 10,325 bytes + `script.js.gz` 18,033 bytes) that replaces ALL stock W610 web pages. No old page is kept.
+It is rerouted to the W610 settings, with a small backend for Application settings only (no network settings). Also script generation and device discovery.
+
+Measured 2026-12-15 (LZMA, comments and indentation stripped): `index.html` 87,748 -> 8,199 bytes, `script.js` 72,171 -> 13,483 bytes, about 21.7 KB together.
+Space: the 41 page slots of the image add up to 93,964 bytes (the biggest single slot is 7,604), so freeing them all gives about four times what the UI needs.
+The problem is not the total but that no single slot is big enough. Many slots are back to back (e.g. 2042984 + 1927 = 2044911), so merging a run of them into one is the way to try.
+
+Rule from the user: no splitting into many pages like the old firmware. ONE file, `index.html`, with the CSS and the script inside it (one request, one decompress).
+Merging slots is only how the one file is stored, never several pages.
+Concept: the USR way, fully. A single page that stays loaded; settings and live values go by background requests, no form submit and no page reload
+(the stock `subForm` posts a hidden form to `do_cmd.html`, which reloads the page; that is the old concept and is not used).
+
+**Session division**: MAIN does steps 1, 2, 5, 6. SUB does steps 3, 4 (USR page under `src/webui/`).  MAIN keeps stock login.
+
+### Server analysis (MAIN)
+
+1. [X] Web server reverse-engineered: string table at ~0x1b7f20, linear scan lookup, per-slot LZMA sub-streams with 5-byte headers, insertion offsets preserved by same-size compression. POST to `do_cmd.html` via `CMD=...&GO=...&SET0=id=val`. See `docs/WEBUI.md`.
+2. [X] Slot-merging strategy documented: merge contiguous slots 11-12 (mb.html + fast.html = 5,672 bytes) or extend to include slot 9 (index.html) -> 8,011 bytes. USR compressed should fit in 5.7-8.6 KB. See `docs/WEBUI.md` section 4.
+3. [ ] Cut the USR files down (SUB): remove login, network, WiFi scan, WebSocket and test panels; keep UART, Application, Socket, Jobs, device cards.
+4. [ ] Reroute shim (SUB): USR REST calls to stock `getCfg` / `form2Cfg` / `subForm('do_cmd.html')`. Fake board + Chrome tests.
+5. [ ] Generate scripts: build the job text and the cards from the USR device list. Extend `patch_join.py` to insert new page and remove old ones. Make `./build.sh` pass.
+6. [ ] Update TASKS.md (mark done [X], untested = [*]) and firmware_skill.md (explain every technique).
+
+### Interim only (dropped)
+
+7. [ ] Wi-Fi (station, WPA3), network and system settings have no page any more: decide how they are set (telnet `os` menu, or keep them in the USR page later). Keep a way back: SPI restore
+8. [ ] Must still pass: server insert offsets (378, 23281) are only needed by the old Application page and can go with it, but check what else the server writes into pages; boot loop check; `./build.sh`
+9. [*] USR-style cards on the stock Application page (CSS in `src/mb_ui.html`, built, not flashed; tmux `epg_ui` stopped 2026-12-15). The stock page stays on the old concept
+
 ## Suggested order
 
 1. Fix or bound the hang.
 2. Receive replies, then jobs and decoding.
-3. Aggregated packet: the first point where the W610 sends data like Rebus.
+3. Aggregated packet: the first point where the W610 sends data like USR.
 4. Saving and web editing of jobs.
 5. MQTT, logger and the rest.

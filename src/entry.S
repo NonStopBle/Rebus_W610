@@ -26,6 +26,9 @@ nop
 .section .entry8,"ax"
 j sae_deauth
 nop
+.section .entry9,"ax"
+j to_net
+nop
 .section .text.diag,"ax"
 /* classifier jump-table target for action frames: a1 frame, a2 and a3 must reach the stock case unchanged */
 .globl sae_action

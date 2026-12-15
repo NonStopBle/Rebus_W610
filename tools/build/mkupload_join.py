@@ -18,15 +18,18 @@ assert len(img) < 0xce000, 'too big for web upload'
 assert img[136:156] == stock[136:156] and img[64:64+9280] == stock[64:64+9280], 'ID/loader differ'
 assert len(new) == len(old)
 diff = [i for i in range(len(new)) if new[i] != old[i]]
-words = [0x8009bbbc, 0x801e2644, 0x801e2648, 0x801e264c, 0x801e2650, 0x800dec24, 0x800dc168, 0x800dc16c, 0x800dc170, 0x800da7b4, 0x800da7b8, 0x800ddf6c, 0x801ab590, 0x801ab594, 0x800e2b08, 0x800e2b0c, 0x800a2424, 0x800a2430, 0x800a248c, 0x800a2494,
+words = [0x800207d8, 0x800207dc, 0x8009bbbc, 0x801e2644, 0x801e2648, 0x801e264c, 0x801e2650, 0x800dec24, 0x800dc168, 0x800dc16c, 0x800dc170, 0x800da7b4, 0x800da7b8, 0x800ddf6c, 0x801ab590, 0x801ab594, 0x800e2b08, 0x800e2b0c, 0x800a2424, 0x800a2430, 0x800a248c, 0x800a2494,
          0x800d20d8, 0x800d20dc, 0x80012864, 0x80012868, 0x8011d688,
          0x800b8d00, 0x800b8908]
 for i in diff:
     v = i + 0x80000400
     assert (0x8001a00c <= v < 0x8001a498 or 0x2024c1 <= i < 0x2024c1 + 400000 or 0x2049b4 <= i < 0x2049b4 + 6000 or 0x20ab54 <= i < 0x20ab54 + 4932 or v & ~3 in words or any(o <= i < o + n for o, n in (map(int, l.split()) for l in open('pages.txt')))), ('unexpected change', hex(v))
+assert new[0x8001a3d8 - 0x80000400:0x8001a46c - 0x80000400] == bytes(0x94), 'serial ring not zero'
 assert new[0x8001a470 - 0x80000400:0x8001a498 - 0x80000400] == bytes(0x28), 'RAM data area not zero' 
 print('unpacked size', len(new), '(same as stock); diff', hex(diff[0]+0x80000400), '-', hex(diff[-1]+0x80000400))
 assert img[0xc8800:] == open('flash.bin', 'rb').read(), 'flash code'
+mb = open('modbus.bin', 'rb').read()
+assert img[0xc8800 - 0x2000:0xc8800 - 0x2000 + len(mb)] == mb and img[0xc8800 - 0x2000 + len(mb):0xc8800] == b'\xff' * (0x2000 - len(mb)), 'modbus block'
 assert 0x50000 + 0xc8800 == 0x118800
 open('upload_join.img', 'wb').write(img)
 print('upload_join.img', len(img), 'bytes')

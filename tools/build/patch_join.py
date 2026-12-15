@@ -21,6 +21,8 @@ def put(va, was, now):
 def reg(lui_at, addiu_at, old_fn, fn, rl=7, rs=7):
     put(lui_at, 0x3c000000 | rl << 16 | ((old_fn + 0x8000) >> 16), 0x3c000000 | rl << 16 | ((fn + 0x8000) >> 16))
     put(addiu_at, 0x24000000 | rs << 21 | rl << 16 | (old_fn & 0xffff), 0x24000000 | rs << 21 | rl << 16 | (fn & 0xffff))
+put(0x800207d8, 0x3c028025, 0x08000000 | (sym['stub_rx'] >> 2 & 0x3ffffff))       # serial data to the network: tap
+put(0x800207dc, 0x8c43b2f4, 0)
 put(0x8009bbbc, 0x10460000 | ((0x8009bfb4 - 0x8009bbc0) >> 2), 0x08000000 | (sym['stub_akm'] >> 2 & 0x3ffffff))
 put(0x801e2648, 0x8009c6c0, sym['stub_classify'])
 reg(0x800a2424, 0x800a2430, 0x800a3acc, sym['hook_auth_req'])
@@ -56,41 +58,107 @@ z = lzma.LZMADecompressor(format=lzma.FORMAT_ALONE); page = z.decompress(new[at:
 assert z.eof
 slot = len(new[at:at+400000]) - len(z.unused_data)
 edited = page
-# heartbeat form: "Debug COM" box. HEARTBEN is off / on / dbg. Both edits keep their length.
-def region(start, stop, new_text):
-    global edited
-    a = edited.index(start); b = edited.index(stop, a); n = b - a
-    assert len(new_text) <= n, ('page region too long', len(new_text) - n)
-    edited = edited[:a] + new_text + b' ' * (n - len(new_text)) + edited[b:]
-squeeze = lambda t: re.sub(rb'[ \t]+(?=\r?\n)|(?<=\n)[ \t]+', b'', t)
-region(b' function HeartBeatModeOnChange()', b'function Vapply6()', open('../src/beat.js', 'rb').read())
-a = edited.index(b'<form method=post name=form_heartbeat_setting >')
-form = squeeze(edited[a:edited.index(b'</form>', a)])
-row = (b'<tr id="DebugCom_id"><td class="head" colspan="2">Debug COM</td><td><select name="debug_com" onChange="HeartBeatModeOnChange()">'
-       b'<option value="off">off</option><option value="on">on</option></select></td></tr>\r\n')
-assert form.count(b'<tr id="HeartBeat_Direction_id"') == 1
-form = form.replace(b'<tr id="HeartBeat_Direction_id"', row + b'<tr id="HeartBeat_Direction_id"')
-form = re.sub(rb'<!--.*?-->', b'', form)
-region(b'<form method=post name=form_heartbeat_setting >', b'</form>', form)
-def pk(data):
-    pr = new[at]; d_ = struct.unpack('<I', new[at+1:at+5])[0]
-    c_ = bytearray(lzma.compress(data, format=lzma.FORMAT_ALONE, filters=[{'id': lzma.FILTER_LZMA1, 'preset': 9 | lzma.PRESET_EXTREME, 'dict_size': d_, 'lc': pr % 9, 'lp': pr // 9 % 5, 'pb': pr // 45}]))
-    c_[5:13] = struct.pack('<Q', len(data))
-    return bytes(c_)
-# blank comments without moving any byte, so the image compresses smaller
+# Application page: new Modbus panel (src/mb_ui.html + mb_ui.js) in place of the stock "Modbus Polling" form.
+# The web server writes into the page at two fixed offsets: the addCfg block (378) and "en" inside var slanV="" (23281).
+# Both stay where they are. Blank comments first, then remove indentation and blank lines before / after the second
+# offset and pad each part back to its length with spaces, which makes the room for the panel.
+ANCH2 = edited.index(b'var slanV="";') + len(b'var slanV="')
+assert ANCH2 == 23281
 edited = re.sub(rb'<!--(?!\s*//)(?:(?!<script|</script|-->).)*-->', lambda m: re.sub(rb'[^\r\n]', b' ', m[0]), edited, flags=re.S)
 edited = re.sub(rb'(?m)^([ \t]*)//((?:(?!\*/|/\*|<)[^\r\n])*)(?=\r?$)', lambda m: m[1] + b' ' * (len(m[2]) + 2), edited)
 edited = re.sub(rb'/\*(?:(?!\*/|slanV).)*\*/', lambda m: re.sub(rb'[^\r\n]', b' ', m[0]), edited, flags=re.S)
 edited = re.sub(rb'(//+cqg)([^\r\n<]*)', lambda m: b'//' + b' ' * (len(m[0]) - 2), edited)
 assert len(edited) == len(page)
+# 485 Switch: replace Chinese "切换时间" (12 bytes, GB2312) with English "Switch delay" (12 bytes)
+# length-preserving so all fixed offsets stay intact
+assert edited[edited.index(b'485 Switch Settings'):].count(b'\xc7\xd0\xbb\xbb\xca\xb1\xbc\xe4\xbc\xe4\xb8\xf4') == 1
+edited = edited.replace(b'\xc7\xd0\xbb\xbb\xca\xb1\xbc\xe4\xbc\xe4\xb8\xf4', b'Switch delay')
+squeeze = lambda t: re.sub(rb'(?:\r?\n){2,}', b'\r\n', re.sub(rb'[ \t]+(?=\r?\n)|(?<=\n)[ \t]+', b'', t))
+def cut(start, stop, text=b''):
+    global edited
+    a_ = edited.index(start); b_ = edited.index(stop, a_)
+    edited = edited[:a_] + text + edited[b_:]
+i_ = edited.index(b'function ModPollModeOnChange()'); j_ = edited.index(b'function HttpdcModeOnChange()')
+edited = edited[:i_] + b' ' * (j_ - i_) + edited[j_:]                              # stock script of the old form
+a1 = edited.index(b'function NetCheckValue()'); a2 = edited.index(b'function init(){')
+head1, mid, tail = edited[:a1], edited[a1:a2], edited[a2:ANCH2]
+n1 = a2 - a1
+mid = squeeze(mid)
+# Cut the "Registered Package Setting" form (vendor cloud registration packet) and its script: room for the USR panel.
+def cutfn(t, head):
+    i = t.index(head); j = t.index(b'\nfunction', i + 1) + 1
+    return t[:i] + t[j:]
+for h_ in (b'function  regmode()', b'function Vapply4()'):
+    mid = cutfn(mid, h_)
+assert len(mid) <= n1
+rest = squeeze(edited[ANCH2:])
+for h_ in (b'function init_4()', b'function Cancel_4()', b'function Apply_4()'):
+    rest = cutfn(rest, h_)
+assert rest.count(b'init_4();\r\nregmode();\r\n') == 1
+rest = rest.replace(b'init_4();\r\nregmode();\r\n', b'')
+m_ = re.search(rb'<form method=post name=form_id_setting >.*?</form>\r\n', rest, re.S)
+rest = rest[:m_.start()] + rest[m_.end():]
+for w_ in (b'form_id_setting', b'regmode', b'Vapply4', b'init_4', b'Apply_4', b'Cancel_4'):
+    assert w_ not in mid + rest + tail, w_
+mb = squeeze(open('../src/mb_ui.html', 'rb').read().rstrip()) + b'\r\n'
+s_ = rest.index(b'<form method=post name=form_modbuspoll_setting >'); e_ = rest.index(b'<form method=post name=form_httpdscmode_setting >')
+rest = rest[:s_] + mb + rest[e_:]
+n2 = len(page) - ANCH2
+print('part 1 spare', n1 - len(mid), 'panel bytes', len(mb), 'part 2 spare', n2 - len(rest))
+assert len(rest) <= n2, 'page part 2 too long'
+edited = head1 + mid + b' ' * (n1 - len(mid)) + tail + rest + b' ' * (n2 - len(rest))
+assert len(edited) == len(page) and edited[:378] == page[:378] and edited[23281 - 11:23281] == b'var slanV="'
+def pk(data):
+    pr = new[at]; d_ = struct.unpack('<I', new[at+1:at+5])[0]
+    c_ = bytearray(lzma.compress(data, format=lzma.FORMAT_ALONE, filters=[{'id': lzma.FILTER_LZMA1, 'preset': 9 | lzma.PRESET_EXTREME, 'dict_size': d_, 'lc': pr % 9, 'lp': pr // 9 % 5, 'pb': pr // 45}]))
+    c_[5:13] = struct.pack('<Q', len(data))
+    return bytes(c_)
 prop = new[at]; ds = struct.unpack('<I', new[at+1:at+5])[0]
 pc = bytearray(lzma.compress(edited, format=lzma.FORMAT_ALONE, filters=[{'id': lzma.FILTER_LZMA1, 'preset': 9 | lzma.PRESET_EXTREME, 'dict_size': ds, 'lc': prop % 9, 'lp': prop // 9 % 5, 'pb': prop // 45}]))
 pc[5:13] = struct.pack('<Q', len(edited))
+open('app_new.html', 'wb').write(edited)
 assert bytes(pc[:5]) == new[at:at+5] and len(pc) <= slot, ('page does not fit', len(pc) - slot)
 print('app page spare bytes', slot - len(pc))
 new = new[:at] + bytes(pc) + bytes(slot - len(pc)) + new[at+slot:]
 open('app_new.html', 'wb').write(edited)
 assert lzma.LZMADecompressor(format=lzma.FORMAT_ALONE).decompress(new[at:at+slot]) == edited
+# Shared utils.js (loaded by every page): drop helper functions no page in the image uses, add the panel script.
+UT = 0x212ec8
+z = lzma.LZMADecompressor(format=lzma.FORMAT_ALONE); ujs = z.decompress(new[UT:UT+400000], max_length=4000000)
+assert z.eof and b'function getCfg' in ujs
+uslot = len(new[UT:UT+400000]) - len(z.unused_data)
+ulen0 = len(ujs)
+alltext = b''
+for m_ in re.finditer(rb'\x5d\x00\x00', new):
+    if m_.start() == UT: continue
+    try:
+        z = lzma.LZMADecompressor(format=lzma.FORMAT_ALONE); d_ = z.decompress(new[m_.start():m_.start()+400000], max_length=4000000)
+    except lzma.LZMAError: continue
+    if z.eof and len(d_) > 40: alltext += d_ + b'\n'
+alltext += edited
+DEAD = [b'dayWriteMap', b'dayReadMap', b'macsCheck', b'rangeCheck', b'pmapCheck', b'strCheck', b'scCheck', b'decomList', b'decomListLen',
+        b'typeToIdx', b'IdxToType', b'boolToType', b'boolToStr', b'keyCheck', b'valueToDayIdx', b'valueToTimeIdx', b'setCheckValue',
+        b'combinIP', b'combinMAC', b'verifyIP0', b'verifyMAC', b'chkPwdUpdate', b'chkPwd1Chr', b'chkPwd1Chr2', b'timeStr', b'chanList',
+        b'rmEntry', b'dateStr', b'setIdVal', b'BinaryChk_IP',
+        b'refresh', b'preLogout', b'showHidden', b'isIE', b'switchPage', b'prints', b'index_page']
+for n_ in DEAD:
+    assert not re.search(rb'\b' + n_ + rb'\b', alltext), ('used by a page', n_)
+    m_ = re.search(rb'(?m)^function\s+' + n_ + rb'\s*\(.*?^\}[ \t]*$', ujs, re.S)
+    assert m_, n_
+    ujs = ujs[:m_.start()] + ujs[m_.end():]
+for n_ in DEAD:
+    assert not re.search(rb'\b' + n_ + rb'\b', ujs), ('still used inside utils.js', n_)
+nu = squeeze(ujs).rstrip() + b'\r\n' + squeeze(open('../src/mb_ui.js', 'rb').read().rstrip()) + b'\r\n'
+assert len(nu) <= ulen0, ('utils.js too long', len(nu) - ulen0)
+nu += b' ' * (ulen0 - len(nu))
+pr_ = new[UT]; d_ = struct.unpack('<I', new[UT+1:UT+5])[0]
+cu = bytearray(lzma.compress(nu, format=lzma.FORMAT_ALONE, filters=[{'id': lzma.FILTER_LZMA1, 'preset': 9 | lzma.PRESET_EXTREME, 'dict_size': d_, 'lc': pr_ % 9, 'lp': pr_ // 9 % 5, 'pb': pr_ // 45}]))
+cu[5:13] = struct.pack('<Q', len(nu))
+assert bytes(cu[:5]) == new[UT:UT+5] and len(cu) <= uslot, ('utils.js does not fit', len(cu) - uslot)
+print('utils.js spare bytes', uslot - len(cu))
+new = new[:UT] + bytes(cu) + bytes(uslot - len(cu)) + new[UT+uslot:]
+open('utils_new.js', 'wb').write(nu)
+assert lzma.LZMADecompressor(format=lzma.FORMAT_ALONE).decompress(new[UT:UT+uslot]) == nu
 # mode names handled like WPA2PSK
 def jmp(a): return 0x08000000 | (a >> 2 & 0x3ffffff)
 put(0x801ab590, 0x00a41025, jmp(sym['stub_strcmp']))
@@ -211,16 +279,26 @@ print('quick page spare bytes', slot3 - len(c3), 'slot', slot3)
 # Room for the bigger flash code: blank comments in the other web pages (no byte moves),
 # recompress each into its own slot and leave zeros, which the outer compression drops.
 def blank(m): return re.sub(rb'[^\r\n]', b' ', m[0])
-saved = count = 0
-pages = []
+saved = count = zh_n = 0
+ZH = {0x1f2c68, 0x1f33ef, 0x1f44b6, 0x1f562b, 0x1f7327, 0x1f7a64, 0x1f9818, 0x1faa2d, 0x1fb59b, 0x1fc479, 0x1fde10, 0x1ff1fe, 0x1ff721, 0x2002a1}
+pages = [(UT, uslot)]
 for m in list(re.finditer(rb'\x5d\x00\x00', new)):
     o = m.start()
-    if o in (at, AT2, AT3): continue
+    if o in (at, AT2, AT3, UT): continue
     try:
         z = lzma.LZMADecompressor(format=lzma.FORMAT_ALONE); p = z.decompress(new[o:o+400000], max_length=4000000)
     except lzma.LZMAError: continue
     if not z.eof or len(p) < 40 or b'<' not in p: continue
     size = len(new[o:o+400000]) - len(z.unused_data)
+    if o in ZH:          # Chinese page set (not used by the English UI): blank to spaces, the outer compression drops it
+        e = b' ' * len(p)
+        pr = new[o]; d_ = struct.unpack('<I', new[o+1:o+5])[0]
+        c_ = bytearray(lzma.compress(e, format=lzma.FORMAT_ALONE, filters=[{'id': lzma.FILTER_LZMA1, 'preset': 9 | lzma.PRESET_EXTREME, 'dict_size': d_, 'lc': pr % 9, 'lp': pr // 9 % 5, 'pb': pr // 45}]))
+        if new[o+5:o+13] != b'\xff' * 8: c_[5:13] = struct.pack('<Q', len(e))
+        assert bytes(c_[:5]) == new[o:o+5] and len(c_) < size
+        new = new[:o] + bytes(c_) + bytes(size - len(c_)) + new[o+size:]
+        saved += size - len(c_); count += 1; zh_n += 1; pages.append((o, size))
+        continue
     e = re.sub(rb'<!--(?:(?!-->|<script|</script|function|var |slanV).)*-->', blank, p, flags=re.S)
     e = re.sub(rb'/\*(?:(?!\*/|slanV).)*\*/', blank, e, flags=re.S)
     e = re.sub(rb'(?m)^([ \t]*)//((?:(?!\*/|/\*|<|-->|slanV)[^\r\n])*)(?=\r?$)', lambda m: m[1] + b' ' * (len(m[2]) + 2), e)
@@ -234,7 +312,8 @@ for m in list(re.finditer(rb'\x5d\x00\x00', new)):
     new = new[:o] + bytes(c_) + bytes(size - len(c_)) + new[o+size:]
     saved += size - len(c_); count += 1
     pages.append((o, size))
-print('other pages blanked', count, 'saved', saved)
+print('other pages blanked', count, 'saved', saved, 'Chinese pages blanked', zh_n)
+assert zh_n == len(ZH)
 assert len(new) == len(old)
 flt = [{'id': lzma.FILTER_LZMA1, 'preset': 9, 'dict_size': 1 << 23, 'lc': 3, 'lp': 0, 'pb': 2}]
 c = bytearray(lzma.compress(new, format=lzma.FORMAT_ALONE, filters=flt))
@@ -244,10 +323,13 @@ assert lzma.LZMADecompressor(format=lzma.FORMAT_ALONE).decompress(bytes(c)) == n
 body = body[:STUB] + bytes(c)
 # code that stays in flash
 AT = 0xC8800 - 64
-print('image', len(body), 'limit', AT)
-assert len(body) <= AT, 'compressed image reaches the flash code'
-print('free before flash code', AT - len(body))
-body = body.ljust(AT, b'\xff') + open('flash.bin', 'rb').read()
+MB = 0x2000                      # Modbus block: the bytes just before the flash code (modbus.ld)
+mb = open('modbus.bin', 'rb').read()
+assert len(mb) <= MB and mb[:4] == b'SUBM', 'modbus block'
+print('image', len(body), 'limit', AT - MB)
+assert len(body) <= AT - MB, 'compressed image reaches the Modbus block'
+print('free before Modbus block', AT - MB - len(body))
+body = body.ljust(AT - MB, b'\xff') + mb.ljust(MB, b'\xff') + open('flash.bin', 'rb').read()
 assert 64 + len(body) <= REGION
 hdr[12:16] = struct.pack('>I', len(body)); hdr[24:28] = struct.pack('>I', zlib.crc32(body))
 hdr[4:8] = bytes(4); hdr[4:8] = struct.pack('>I', zlib.crc32(hdr))
