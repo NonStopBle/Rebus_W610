@@ -3,7 +3,9 @@
  * 5ae1 commit sent, 5ae2 router commit ok and confirm sent, 600d router confirm ok,
  * e001 password length, e002 commit failed, e003 bad router commit, e004 bad router confirm,
  * e005 no memory, e006 fell back to stock after 3 attempts (retried after 5 s), e007 unexpected
- * RSN IE, e1xx router status xx, 4a01 pairwise key derived (4-way message 1 handled). */
+ * RSN IE, e1xx router status xx, 4a01 pairwise key derived (4-way message 1 handled),
+ * 5a9e SA Query answered, 5a0d unprotected deauth held and SA Query sent, 5a0c the router
+ * answered it, 5a0f no answer so the deauth is obeyed. */
 #include "join.h"
 #include "sae.h"
 #include "sha256.h"
@@ -27,9 +29,12 @@ static u32 cycles(void) { u32 v; __asm__ volatile("mfc0 %0,$9" : "=r"(v)); retur
 #define STACK 8192
 void call_on(void *pAd, u8 *elem, void (*fn)(void *, u8 *), void *top);
 #define CALL(p, e, fn, c) call_on(p, e, fn, (c)->stack + STACK)
-#define MGMT_TX_ENTRY 0x9c118c2cu
+#define MGMT_TX_ENTRY 0x9c11882cu
 void *memset(void *, int, unsigned);
 #endif
+
+/* ms to wait for each SAE reply: slow access points need more than the stock 300 */
+#define SAE_WAIT 2000
 
 /* client interface 0 fields in the driver's main structure */
 #define PW(p)      ((p) + 0x68910)
@@ -50,6 +55,8 @@ struct ctx {
     u8 own[6];
     u8 tk[16];                      /* pairwise key, and our protected management frame counter */
     u32 pn;
+    u32 keyed, asked;               /* uptime of the pairwise key and of an unanswered SA Query */
+    u16 id;                         /* id of that query */
 #ifndef HOST
     u8 stack[STACK] __attribute__((aligned(8)));
 #endif
@@ -133,6 +140,7 @@ static void do_request(void *vp, u8 *elem)
     fw_cancel(TIMER(pAd), flag);
     c->pAd = pAd;
     c->attempts++;
+    c->keyed = 0;
     c->last = fw_uptime(0);
     if (own_addr(pAd, c->own) || wsae_commit(&c->s, c->own, BSSID(pAd), PW(pAd), PWLEN(pAd), rng, commit)
         || send_auth(pAd, 1, commit, sizeof commit)) {
@@ -143,7 +151,7 @@ static void do_request(void *vp, u8 *elem)
     }
     ALG(pAd) = 3;
     STATE(pAd) = 1;
-    fw_arm(TIMER(pAd), 300);
+    fw_arm(TIMER(pAd), SAE_WAIT);
     say(0x5ae1);
 }
 
@@ -161,7 +169,7 @@ static void do_response(void *vp, u8 *elem)
         if (wsae_process_commit(&c->s, f + 30, len - 30) || wsae_confirm(&c->s, confirm)
             || send_auth(pAd, 2, confirm, sizeof confirm)) { say(0xe003); return; }
         fw_cancel(TIMER(pAd), flag);
-        fw_arm(TIMER(pAd), 300);
+        fw_arm(TIMER(pAd), SAE_WAIT);
         say(0x5ae2);
     } else if (seq == 2) {
         if (wsae_check_confirm(&c->s, f + 30, len - 30)) { say(0xe004); return; }
@@ -178,6 +186,15 @@ static void do_response(void *vp, u8 *elem)
     }
 }
 
+/* Login the stock way. After an SAE attempt the request still names algorithm 3, which the stock
+ * sender refuses without reporting a result; ask for open authentication instead. */
+static void stock_login(void *vp, u8 *elem)
+{
+    u8 *pAd = vp;
+    if (*(u16 *)(elem + 6) == 3) { *(u16 *)(elem + 6) = 0; ALG(pAd) = 0; }
+    stock_req(vp, elem);
+}
+
 __attribute__((used)) void sae_send(void *vp, u8 *elem)
 {
     u8 *pAd = vp;
@@ -188,10 +205,10 @@ __attribute__((used)) void sae_send(void *vp, u8 *elem)
         RAM->sae = 0;
         if (rsne_ok(pAd)) rsne_set(pAd, 0);
     }
-    if (PWLEN(pAd) < 8 || PWLEN(pAd) > 63) { say(0xe001); stock_req(vp, elem); return; }
-    if (!(c = get_ctx(pAd))) { say(0xe005); stock_req(vp, elem); return; }
+    if (PWLEN(pAd) < 8 || PWLEN(pAd) > 63) { say(0xe001); stock_login(vp, elem); return; }
+    if (!(c = get_ctx(pAd))) { say(0xe005); stock_login(vp, elem); return; }
     if (c->attempts >= 3 && fw_uptime(0) - c->last > 5) c->attempts = 0;
-    if (c->attempts >= 3) { say(0xe006); stock_req(vp, elem); return; }
+    if (c->attempts >= 3) { say(0xe006); stock_login(vp, elem); return; }
     CALL(pAd, elem, do_request, c);
 }
 
@@ -272,8 +289,65 @@ __attribute__((used)) void sae_ptk(void *pAd, const u8 *stock_pmk, const u8 *ano
     }
     /* bytes 32..47 are the CCMP key; the counter restarts only with a new key */
     if (len >= 48 && !same(c->tk, out + 32, 16)) { copy(c->tk, out + 32, 16); c->pn = 0; }
+    c->keyed = fw_uptime(0);
+    c->asked = 0;
     BATX_SLOT = (u32)(unsigned long)MGMT_TX_ENTRY;
     say(0x4a01);
+}
+
+/* SA Query (action category 8): 0 = request, 1 = response, then a 2-byte id. Always protected. */
+static void sa_query_send(struct ctx *c, u8 kind, u8 id0, u8 id1)
+{
+    u8 *pAd = c->pAd, *b = 0, body[4] = { 8, kind, id0, id1 };
+    if (fw_alloc(pAd, &b, 1600) || !b) return;
+    fw_header(pAd, b, 13, 0, BSSID(pAd), BSSID(pAd), 0);
+    b[1] |= 0x40;
+    ccmp_mgmt(c->tk, ++c->pn, b, body, 4, b + 24);
+    fw_send(pAd, 0, b, 24 + 4 + 16);
+    fw_free(pAd, b);
+}
+
+/* Every action frame passes here (classifier hook). The router asks "are you still there?" and
+ * drops a client that does not respond; its response to our own question clears it. The hardware
+ * has already decrypted protected frames; unprotected ones and other senders are ignored. */
+__attribute__((used)) void action_rx(const u8 *f)
+{
+    struct ctx *c = (struct ctx *)(unsigned long)RAM->ctx;
+    if (!RAM->sae || !c || f[0] != 0xd0 || !(f[1] & 0x40) || f[24] != 8 || !same(f + 10, BSSID(c->pAd), 6))
+        return;
+    if (f[25] == 0) {
+        sa_query_send(c, 1, f[26], f[27]);
+        say(0x5a9e);
+    } else if (f[25] == 1 && c->asked && f[26] == (u8)c->id && f[27] == c->id >> 8) {
+        c->asked = 0;
+        say(0x5a0c);
+    }
+}
+
+/* Deauth and disassoc pass here; returns 1 to drop the frame. An unprotected one from our router
+ * may be forged, or may come from a router that restarted and no longer has our keys. So ask it
+ * with a protected SA Query: the real session answers. If another one arrives 2 s later with the
+ * question still open, obey it. Group-addressed frames are left to the stock code, which ignores
+ * them. */
+__attribute__((used)) int leave_rx(const u8 *f)
+{
+    struct ctx *c = (struct ctx *)(unsigned long)RAM->ctx;
+    u32 now;
+    if (!RAM->sae || !c || !c->keyed || (f[1] & 0x40) || !same(f + 4, c->own, 6)
+        || !same(f + 10, BSSID(c->pAd), 6)) return 0;
+    now = fw_uptime(0);
+    if (now - c->keyed < 2) return 0;       /* 4-way handshake may still be running */
+    if (c->asked && now - c->asked <= 30) {
+        if (now - c->asked < 2) return 1;
+        c->asked = 0;
+        say(0x5a0f);
+        return 0;
+    }
+    c->id++;
+    c->asked = now;
+    sa_query_send(c, 0, c->id, c->id >> 8);
+    say(0x5a0d);
+    return 1;
 }
 
 /* the hook calls this only for algorithm 3 */

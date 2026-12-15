@@ -3,9 +3,9 @@
  * from the ring in RAM (see join.c); 5ae0 = SAE hooks enabled. */
 
 #ifndef XIP_MAGICW
-#define XIP_MAGICW  (*(const volatile u32 *)0xbc118c00)
+#define XIP_MAGICW  (*(const volatile u32 *)0xbc118800)
 #ifndef flash_init
-#define flash_init  ((u32 (*)(void))0x9c118c1c)
+#define flash_init  ((u32 (*)(void))0x9c11881c)
 #endif
 #define RAM         ((volatile struct ram *)RAM_ADDR)
 #endif

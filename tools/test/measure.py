@@ -1,5 +1,5 @@
-"""30 s ping to the board while counting AddBA requests on its telnet console."""
-import re, socket, subprocess, time
+"""30 s ping to the board while counting AddBA requests on its telnet console. usage: measure.py BOARD_WIFI_IP"""
+import re, socket, subprocess, sys, time
 s = socket.create_connection(('192.168.2.100', 23), timeout=3); time.sleep(1)
 def drain():
     out = b''
@@ -15,7 +15,7 @@ def drain():
 for l in ('admin', 'admin'):
     s.sendall(l.encode() + b'\r\n'); time.sleep(0.8)
 drain()
-p = subprocess.Popen(['ping', '-D', '-i', '0.02', '-w', '30', '-I', 'wlp0s20f3', '192.168.224.139'], stdout=open('ping.log', 'w'))
+p = subprocess.Popen(['ping', '-D', '-i', '0.02', '-w', '30', '-I', 'wlp0s20f3', sys.argv[1]], stdout=open('ping.log', 'w'))
 log = ''
 while p.poll() is None:
     time.sleep(0.5); log += drain()

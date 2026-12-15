@@ -1,0 +1,258 @@
+"""Put poll.bin over the stock heartbeat thread and write new_poll.bin."""
+import lzma, re, struct, zlib
+BASE, REGION, STUB, LOAD = 0x50000, 0x100000, 9280, 0x80000400
+START, END = 0x8001a00c - LOAD, 0x8001a498 - LOAD
+full = bytearray(open('../dumps/backup_good.bin', 'rb').read())
+hdr = bytearray(full[BASE:BASE+64]); size = struct.unpack('>I', hdr[12:16])[0]
+body = bytes(full[BASE+64:BASE+64+size])
+old = lzma.LZMADecompressor(format=lzma.FORMAT_ALONE).decompress(body[STUB:])
+assert old[START:START+4] == bytes.fromhex('20ffbd27'), 'not the expected function'
+code = open('poll_join.bin', 'rb').read()
+assert len(code) <= END - START
+new = old[:START] + code.ljust(END - START, b'\0') + old[END:]
+# hooks: jump-table word for auth frames, and the two handler registrations (lui/addiu a3)
+import subprocess, struct
+sym = {l.split()[2]: int(l.split()[0], 16) for l in subprocess.check_output(['mipsel-linux-gnu-nm', 'poll_join.elf'], text=True).splitlines() if len(l.split()) == 3}
+def put(va, was, now):
+    global new
+    o = va - LOAD
+    assert new[o:o+4] == struct.pack('<I', was), ('unexpected word at', hex(va))
+    new = new[:o] + struct.pack('<I', now) + new[o+4:]
+def reg(lui_at, addiu_at, old_fn, fn, rl=7, rs=7):
+    put(lui_at, 0x3c000000 | rl << 16 | ((old_fn + 0x8000) >> 16), 0x3c000000 | rl << 16 | ((fn + 0x8000) >> 16))
+    put(addiu_at, 0x24000000 | rs << 21 | rl << 16 | (old_fn & 0xffff), 0x24000000 | rs << 21 | rl << 16 | (fn & 0xffff))
+put(0x8009bbbc, 0x10460000 | ((0x8009bfb4 - 0x8009bbc0) >> 2), 0x08000000 | (sym['stub_akm'] >> 2 & 0x3ffffff))
+put(0x801e2648, 0x8009c6c0, sym['stub_classify'])
+reg(0x800a2424, 0x800a2430, 0x800a3acc, sym['hook_auth_req'])
+reg(0x800a248c, 0x800a2494, 0x800a2bec, sym['hook_auth_rsp'])
+# WPA3 4-way handshake (key descriptor version 0)
+put(0x800dec24, 0x10c20000 | ((0x800deb24 - 0x800dec28) >> 2 & 0xffff), 0x10c00000 | ((0x800deb24 - 0x800dec28) >> 2 & 0xffff))  # accept 0 in place of 3
+put(0x800dc168, 0x24420006, 0x30420007)        # message 3 key data: AES unwrap unless version 1
+put(0x800dc16c, 0x30420007, 0x38420001)
+put(0x800dc170, 0x2c420002, 0x00000000)
+put(0x800da7b4, 0x24030002, 0x08000000 | (sym['stub_keyver'] >> 2 & 0x3ffffff))
+put(0x800da7b8, 0xafa30014, 0x00000000)
+put(0x800ddf6c, 0x0c000000 | (0x800db574 >> 2 & 0x3ffffff), 0x0c000000 | (sym['stub_ptk'] >> 2 & 0x3ffffff))
+# management frames of the Block Ack handler: through a slot the SAE code points at its CCMP sender
+assert sym['batx_slot'] == 0x8001a46c
+put(0x8011d688, 0x0c000000 | (0x800bd3d0 >> 2 & 0x3ffffff), 0x0c000000 | (sym['stub_batx'] >> 2 & 0x3ffffff))
+# the board's own AddBA request and DELBA, encrypted the same way
+for at_ in (0x800b8d00, 0x800b8908):
+    put(at_, 0x0c000000 | (0x800bd3d0 >> 2 & 0x3ffffff), 0x0c000000 | (sym['stub_batx'] >> 2 & 0x3ffffff))
+# action frames go through flash first, to answer SA Query (PMF)
+put(0x801e2650, 0x8009c704, 0x9c118800 + 52)
+# and deauth/disassoc, so that unprotected ones are checked first
+put(0x801e2644, 0x8009c744, 0x9c118800 + 60)
+put(0x801e264c, 0x8009c72c, 0x9c118800 + 68)
+# site survey: name SAE networks WPA3SAE / WPA3MIX
+def jmpw(a): return 0x08000000 | (a >> 2 & 0x3ffffff)
+put(0x800d20d8, 0x0c000000 | (0x801ab7c0 >> 2 & 0x3ffffff), jmpw(sym['stub_scan']))
+put(0x800d20dc, 0x02802021, 0)
+put(0x80012864, 0x24c493f8, jmpw(sym['stub_survey']))
+put(0x80012868, 0x8c830004, 0)
+# web page (English application page)
+at = 0x2024c1
+z = lzma.LZMADecompressor(format=lzma.FORMAT_ALONE); page = z.decompress(new[at:at+400000], max_length=4000000)
+assert z.eof
+slot = len(new[at:at+400000]) - len(z.unused_data)
+edited = page
+# heartbeat form: "Debug COM" box. HEARTBEN is off / on / dbg. Both edits keep their length.
+def region(start, stop, new_text):
+    global edited
+    a = edited.index(start); b = edited.index(stop, a); n = b - a
+    assert len(new_text) <= n, ('page region too long', len(new_text) - n)
+    edited = edited[:a] + new_text + b' ' * (n - len(new_text)) + edited[b:]
+squeeze = lambda t: re.sub(rb'[ \t]+(?=\r?\n)|(?<=\n)[ \t]+', b'', t)
+region(b' function HeartBeatModeOnChange()', b'function Vapply6()', open('../src/beat.js', 'rb').read())
+a = edited.index(b'<form method=post name=form_heartbeat_setting >')
+form = squeeze(edited[a:edited.index(b'</form>', a)])
+row = (b'<tr id="DebugCom_id"><td class="head" colspan="2">Debug COM</td><td><select name="debug_com" onChange="HeartBeatModeOnChange()">'
+       b'<option value="off">off</option><option value="on">on</option></select></td></tr>\r\n')
+assert form.count(b'<tr id="HeartBeat_Direction_id"') == 1
+form = form.replace(b'<tr id="HeartBeat_Direction_id"', row + b'<tr id="HeartBeat_Direction_id"')
+form = re.sub(rb'<!--.*?-->', b'', form)
+region(b'<form method=post name=form_heartbeat_setting >', b'</form>', form)
+def pk(data):
+    pr = new[at]; d_ = struct.unpack('<I', new[at+1:at+5])[0]
+    c_ = bytearray(lzma.compress(data, format=lzma.FORMAT_ALONE, filters=[{'id': lzma.FILTER_LZMA1, 'preset': 9 | lzma.PRESET_EXTREME, 'dict_size': d_, 'lc': pr % 9, 'lp': pr // 9 % 5, 'pb': pr // 45}]))
+    c_[5:13] = struct.pack('<Q', len(data))
+    return bytes(c_)
+# blank comments without moving any byte, so the image compresses smaller
+edited = re.sub(rb'<!--(?!\s*//)(?:(?!<script|</script|-->).)*-->', lambda m: re.sub(rb'[^\r\n]', b' ', m[0]), edited, flags=re.S)
+edited = re.sub(rb'(?m)^([ \t]*)//((?:(?!\*/|/\*|<)[^\r\n])*)(?=\r?$)', lambda m: m[1] + b' ' * (len(m[2]) + 2), edited)
+edited = re.sub(rb'/\*(?:(?!\*/|slanV).)*\*/', lambda m: re.sub(rb'[^\r\n]', b' ', m[0]), edited, flags=re.S)
+edited = re.sub(rb'(//+cqg)([^\r\n<]*)', lambda m: b'//' + b' ' * (len(m[0]) - 2), edited)
+assert len(edited) == len(page)
+prop = new[at]; ds = struct.unpack('<I', new[at+1:at+5])[0]
+pc = bytearray(lzma.compress(edited, format=lzma.FORMAT_ALONE, filters=[{'id': lzma.FILTER_LZMA1, 'preset': 9 | lzma.PRESET_EXTREME, 'dict_size': ds, 'lc': prop % 9, 'lp': prop // 9 % 5, 'pb': prop // 45}]))
+pc[5:13] = struct.pack('<Q', len(edited))
+assert bytes(pc[:5]) == new[at:at+5] and len(pc) <= slot, ('page does not fit', len(pc) - slot)
+print('app page spare bytes', slot - len(pc))
+new = new[:at] + bytes(pc) + bytes(slot - len(pc)) + new[at+slot:]
+open('app_new.html', 'wb').write(edited)
+assert lzma.LZMADecompressor(format=lzma.FORMAT_ALONE).decompress(new[at:at+slot]) == edited
+# mode names handled like WPA2PSK
+def jmp(a): return 0x08000000 | (a >> 2 & 0x3ffffff)
+put(0x801ab590, 0x00a41025, jmp(sym['stub_strcmp']))
+put(0x801ab594, 0x30420003, 0)
+put(0x800e2b08, 0x27bdfff0, jmp(sym['stub_casecmp']))
+put(0x800e2b0c, 0xafb20008, 0)
+# station page (English): two more security modes
+AT2 = 0x20ab54
+def sta(p):
+    n = len(p)
+    orig = p
+    def rep(a, b, count):
+        nonlocal p
+        assert p.count(a) == count, (a, p.count(a))
+        p = p.replace(a, b)
+    opt = re.search(rb'<select name="S_SecurityMode3".*?</select>', p, re.S)[0]
+    rep(opt, opt.replace(b'</select>', b'<option value="WPA3SAE">WPA3<option value="WPA3MIX">WPA2/WPA3</select>'), 1)
+    a = rb'S_SecurityMode3.options.selectedIndex == 3) {'
+    assert len(re.findall(rb'selectedIndex == 2 \|\|\s*document\.STA_InterfaceP\.S_SecurityMode3\.options\.selectedIndex == 3\)', p)) == 2
+    p = re.sub(rb'selectedIndex == 2 \|\|\s*document\.STA_InterfaceP\.S_SecurityMode3\.options\.selectedIndex == 3\)', b'selectedIndex >= 2)', p)
+    p, k = re.subn(rb'\|\|\(document\.STA_InterfaceP\.S_SecurityMode3\.options\.selectedIndex == 3\) \)', b'||(document.STA_InterfaceP.S_SecurityMode3.options.selectedIndex >2))', p)
+    assert k == 1
+    # WPA3 is AES only: drop TKIP from the list
+    drop = b'if(document.STA_InterfaceP.S_SecurityMode3.selectedIndex>3)mysel.remove(0);\n'
+    p, k = re.subn(rb'(?=S_EncryptionType_change\(\);)', drop, p, count=2)
+    assert k == 2, k
+    # show the saved choice
+    m = re.search(rb'var\s+SETWEP1=getCfg\("S_EnTyWEP3"\);', p)
+    end = p.index(b'if(SETWEP1=="1")', m.end())
+    p = p[:end] + b'if(/^WPA3/.test(SSYMode1))document.STA_InterfaceP.S_SecurityMode3.value=SSYMode1;\n' + p[end:]
+    # "Apply" in the site survey window: select the matching mode
+    nl = b'\r\n' if b'\r\n' in p else b'\n'
+    a = p.index(b'function set_value_surver(g_ssid'); b = p.index(b'function set_value_surver1(g_ssid')
+    f = p[a:b]
+    f, k = re.subn(rb'(else if \(g_auth == "WPA2PSK"\)\s*document\.STA_InterfaceP\.S_SecurityMode3\.options\.selectedIndex= 3;)',
+                   rb'\1' + nl + b'else if(/^WPA3/.test(g_auth))document.STA_InterfaceP.S_SecurityMode3.value=g_auth;', f)
+    assert k == 1
+    f, k = re.subn(rb'(else if \(g_encry == "AES"\)\s*document\.STA_InterfaceP\.S_EncryptionType3\.options\.selectedIndex= )1;',
+                   rb'\1/^WPA3/.test(g_auth)?0:1;', f)
+    assert k == 1
+    p = p[:a] + f + p[b:]
+    # the other two station slots have no WPA3 choices
+    for i in (b'1', b'2'):
+        p, k = re.subn(rb'(function set_value_surver' + i + rb'\(g_ssid, g_auth, g_encry\)\s*\{)',
+                       rb'\1' + nl + b'if(/^WPA3/.test(g_auth))g_auth="WPA2PSK";', p)
+        assert k == 1
+    # The server writes the language code into each 'var slanV=""' at a fixed offset in the
+    # page, so those must not move: trim and pad each part between them separately.
+    mark = rb'var slanV="(?=")'
+    was = [m.start() for m in re.finditer(mark, orig)]
+    now = [m.start() for m in re.finditer(mark, p)]
+    assert len(was) == len(now) == 4, (was, now)
+    trim = lambda t: re.sub(rb'[ \t]+(?=\r?\n)|(?<=\n)[ \t]+', b'', t)
+    cut = p.index(b'function WAN_IP_TYPE_Change')
+    out, start = p[:cut], cut
+    for w, m in zip(was, now):
+        t = trim(p[start:m])
+        assert len(out) + len(t) <= w, ('no room before offset', w)
+        out += t + b' ' * (w - len(out) - len(t))
+        start = m
+    out += trim(p[start:])
+    assert len(out) <= n
+    assert [m.start() for m in re.finditer(mark, out)] == was
+    return out + b' ' * (n - len(out))
+z = lzma.LZMADecompressor(format=lzma.FORMAT_ALONE); p2 = z.decompress(new[AT2:AT2+400000], max_length=4000000)
+slot2 = len(new[AT2:AT2+400000]) - len(z.unused_data)
+e2 = sta(p2)
+pr = new[AT2]; ds2 = struct.unpack('<I', new[AT2+1:AT2+5])[0]
+c2 = bytearray(lzma.compress(e2, format=lzma.FORMAT_ALONE, filters=[{'id': lzma.FILTER_LZMA1, 'preset': 9 | lzma.PRESET_EXTREME, 'dict_size': ds2, 'lc': pr % 9, 'lp': pr // 9 % 5, 'pb': pr // 45}]))
+c2[5:13] = struct.pack('<Q', len(e2))
+assert bytes(c2[:5]) == new[AT2:AT2+5] and len(c2) <= slot2, ('sta page does not fit', len(c2) - slot2)
+new = new[:AT2] + bytes(c2) + bytes(slot2 - len(c2)) + new[AT2+slot2:]
+open('sta_new.html', 'wb').write(e2)
+print('sta page spare bytes', slot2 - len(c2))
+# Quick Configure page (English fast.html): same two modes
+AT3 = 0x2049b4
+def quick(p):
+    n = len(p)
+    def sub(a, b, count, p):
+        p, k = re.subn(a, b, p)
+        assert k == count, (a, k)
+        return p
+    # the server inserts the settings block and the MAC address at fixed offsets
+    ins1 = 450; ins2 = p.index(b'<td></td>\r\n', 30000); head = p[:ins1]
+    a, b = p[ins1:ins2], p[ins2:]
+    b = sub(rb'(<option\s+value="WPA2PSK">WPA2PSK</option>)', rb'\1<option value="WPA3SAE">WPA3<option value="WPA3MIX">WPA2/WPA3', 1, b)
+    sel = rb'document\.form_wifi_setting\.S_SecurityMode3\.options\.selectedIndex'
+    a = sub(sel + rb' == 2 \|\|\s*' + sel + rb' == 3\)', b'document.form_wifi_setting.S_SecurityMode3.options.selectedIndex >= 2)', 2, a)
+    a = sub(rb'\|\|\s*\(' + sel + rb' == 3\) \)', b'||(document.form_wifi_setting.S_SecurityMode3.options.selectedIndex >2))', 1, a)
+    drop = b'if(document.form_wifi_setting.S_SecurityMode3.selectedIndex>3)mysel.remove(0);\n'
+    a, k = re.subn(rb'(?=S_EncryptionType_change\(\);)', drop, a, count=2)
+    assert k == 2, k
+    m = re.search(rb'var\s+SETWEP1=getCfg\("S_EnTyWEP3"\);', a)
+    end = a.index(b'if(SETWEP1=="1")', m.end())
+    a = a[:end] + b'if(/^WPA3/.test(SSYMode1))document.form_wifi_setting.S_SecurityMode3.value=SSYMode1;\n' + a[end:]
+    a = sub(rb'(else if \(g_auth == "WPA2PSK"\)\s*document\.form_wifi_setting\.S_SecurityMode3\.options\.selectedIndex= 3;)',
+            rb'\1\r\nelse if(/^WPA3/.test(g_auth))document.form_wifi_setting.S_SecurityMode3.value=g_auth;', 1, a)
+    a = sub(rb'(else if \(g_encry == "AES"\)\s*document\.form_wifi_setting\.S_EncryptionType3\.options\.selectedIndex= )1;',
+            rb'\1/^WPA3/.test(g_auth)?0:1;', 1, a)
+    trim = lambda t: re.sub(rb'[ \t]+(?=\r?\n)|(?<=\n)[ \t]+', b'', t)
+    a = trim(a)
+    assert len(a) <= ins2 - ins1, ('no room before MAC', len(a) - (ins2 - ins1))
+    out = head + a + b' ' * (ins2 - ins1 - len(a)) + trim(b)
+    assert len(out) <= n, ('quick page too long', len(out) - n)
+    assert out[ins2:ins2+11] == b'<td></td>\r\n'
+    return out + b' ' * (n - len(out))
+z = lzma.LZMADecompressor(format=lzma.FORMAT_ALONE); p3 = z.decompress(new[AT3:AT3+400000], max_length=4000000)
+assert z.eof
+slot3 = len(new[AT3:AT3+400000]) - len(z.unused_data)
+e3 = quick(p3)
+pr = new[AT3]; ds3 = struct.unpack('<I', new[AT3+1:AT3+5])[0]
+c3 = bytearray(lzma.compress(e3, format=lzma.FORMAT_ALONE, filters=[{'id': lzma.FILTER_LZMA1, 'preset': 9 | lzma.PRESET_EXTREME, 'dict_size': ds3, 'lc': pr % 9, 'lp': pr // 9 % 5, 'pb': pr // 45}]))
+c3[5:13] = struct.pack('<Q', len(e3))
+assert bytes(c3[:5]) == new[AT3:AT3+5] and len(c3) <= slot3, ('quick page does not fit', len(c3) - slot3)
+new = new[:AT3] + bytes(c3) + bytes(slot3 - len(c3)) + new[AT3+slot3:]
+open('quick_new.html', 'wb').write(e3)
+print('quick page spare bytes', slot3 - len(c3), 'slot', slot3)
+# Room for the bigger flash code: blank comments in the other web pages (no byte moves),
+# recompress each into its own slot and leave zeros, which the outer compression drops.
+def blank(m): return re.sub(rb'[^\r\n]', b' ', m[0])
+saved = count = 0
+pages = []
+for m in list(re.finditer(rb'\x5d\x00\x00', new)):
+    o = m.start()
+    if o in (at, AT2, AT3): continue
+    try:
+        z = lzma.LZMADecompressor(format=lzma.FORMAT_ALONE); p = z.decompress(new[o:o+400000], max_length=4000000)
+    except lzma.LZMAError: continue
+    if not z.eof or len(p) < 40 or b'<' not in p: continue
+    size = len(new[o:o+400000]) - len(z.unused_data)
+    e = re.sub(rb'<!--(?:(?!-->|<script|</script|function|var |slanV).)*-->', blank, p, flags=re.S)
+    e = re.sub(rb'/\*(?:(?!\*/|slanV).)*\*/', blank, e, flags=re.S)
+    e = re.sub(rb'(?m)^([ \t]*)//((?:(?!\*/|/\*|<|-->|slanV)[^\r\n])*)(?=\r?$)', lambda m: m[1] + b' ' * (len(m[2]) + 2), e)
+    if e == p: continue
+    pr = new[o]; d_ = struct.unpack('<I', new[o+1:o+5])[0]
+    c_ = bytearray(lzma.compress(e, format=lzma.FORMAT_ALONE, filters=[{'id': lzma.FILTER_LZMA1, 'preset': 9 | lzma.PRESET_EXTREME, 'dict_size': d_, 'lc': pr % 9, 'lp': pr // 9 % 5, 'pb': pr // 45}]))
+    head = new[o+5:o+13]
+    if head != b'\xff' * 8: c_[5:13] = struct.pack('<Q', len(e))
+    if bytes(c_[:5]) != new[o:o+5] or len(c_) >= size: continue
+    assert len(e) == len(p) and lzma.LZMADecompressor(format=lzma.FORMAT_ALONE).decompress(bytes(c_)) == e
+    new = new[:o] + bytes(c_) + bytes(size - len(c_)) + new[o+size:]
+    saved += size - len(c_); count += 1
+    pages.append((o, size))
+print('other pages blanked', count, 'saved', saved)
+assert len(new) == len(old)
+flt = [{'id': lzma.FILTER_LZMA1, 'preset': 9, 'dict_size': 1 << 23, 'lc': 3, 'lp': 0, 'pb': 2}]
+c = bytearray(lzma.compress(new, format=lzma.FORMAT_ALONE, filters=flt))
+c[5:13] = struct.pack('<Q', len(new))
+assert bytes(c[:5]) == body[STUB:STUB+5]
+assert lzma.LZMADecompressor(format=lzma.FORMAT_ALONE).decompress(bytes(c)) == new
+body = body[:STUB] + bytes(c)
+# code that stays in flash
+AT = 0xC8800 - 64
+print('image', len(body), 'limit', AT)
+assert len(body) <= AT, 'compressed image reaches the flash code'
+print('free before flash code', AT - len(body))
+body = body.ljust(AT, b'\xff') + open('flash.bin', 'rb').read()
+assert 64 + len(body) <= REGION
+hdr[12:16] = struct.pack('>I', len(body)); hdr[24:28] = struct.pack('>I', zlib.crc32(body))
+hdr[4:8] = bytes(4); hdr[4:8] = struct.pack('>I', zlib.crc32(hdr))
+img = bytes(hdr) + body
+full[BASE:BASE+REGION] = img + b'\xff' * (REGION - len(img))
+open('pages.txt', 'w').write(''.join(f'{o} {n}\n' for o, n in pages))
+open('new_join.bin', 'wb').write(full)
+print('code', len(code), 'of', END - START, 'bytes; image', len(img), 'of', REGION)

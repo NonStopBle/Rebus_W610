@@ -277,3 +277,67 @@ running both left the board working (no heartbeat seen during the upload itself,
 Debug COM on: ~100 polls/s; one restart gave 5ae0, e006 (retry), 5ae2, 600d, 4a01; ping 20/20.
 Not tested: NET direction, power cycle, repeated restarts, Apply pressed in a real browser.
 Scripts: `w610_dbg/set_hb.py off|on|dbg`. do_cmd setting IDs must be decimal; hex IDs are silently ignored.
+
+## SA Query, slow access points, ESP32 test access point (2026-12-15)
+Test setup: `tools/test/esp32_wpa3_ap/` runs an ESP32 as the access point, driven over USB (`pass.h` defines
+AP_PASS, not committed). The PC does not join it. The board is pointed at SSID W610TEST over the wired port.
+
+Changes in `src/`:
+- SA Query: the action-frame case of the management classifier (table word 0x801e2650) goes through
+  `sae_action` -> `action_rx`, which answers a protected request from the BSSID with a CCMP response.
+  Received protected frames arrive already decrypted (seen: Block Ack, SA Query, disassoc).
+- Wait 2000 ms (was 300) for each SAE reply. With 300 ms the board never joined the ESP32: 3 commits, e006.
+
+Results on the final build: SA Query answered, and a wrong-ID control removed the station; rejoin after
+disassoc, deauth and AP restart; mixed mode joins; group traffic still answered after two 60 s rekeys (build
+before the source merge); WPA2 AP restart rejoins with the board set to WPA2PSK (no SAE), WPA3MIX (about 15 s,
+after e006) or WPA3SAE (55 s once; see below); a wrong password gives e10f and no restart over 240 s.
+
+### OPEN: the board restarts by itself (WPA3SAE or WPA3MIX code on, WPA2-only AP)
+Seen 3 times: board set to WPA3SAE, AP changed to WPA2 and restarted, about 60-90 s of unanswered SAE commits and
+e006 fallbacks, then a restart with no message on telnet or the data UART. Cause unknown; possibly the same as
+the earlier rare hang (also after e006). Not seen with a wrong password on a WPA3 AP.
+Control with the SAE code off (WPA2PSK board, WPA3 AP, 240 s) did not restart, but fails at a later step.
+
+### Not tested / not done
+Power cycle; the phone hotspot with the final build; IGTK; unprotected deauth/disassoc is still obeyed.
+
+## Restart fix, forged deauth handling, ESP32 test bench (2026-12-15, afternoon)
+Everything on the ESP32 access point `W610TEST` (WPA3 only unless noted); the PC never joined it. Logs were kept
+by `tools/test/esp_console.py` (ESP32 USB), `watch.py` (status codes), a telnet logger and a wired web poller.
+
+### The restart on a WPA2-only AP (the open problem from earlier today)
+Reproduced on demand: board set to WPA3SAE, AP switched WPA3 -> WPA2-only, 7 cycles gave 2 restarts, each about 65-68 s
+after the switch. In the failing cycles the telnet console showed `APCLI AUTH - MlmeAuthReqAction() sanity check
+failed. BUG!!!!!` at every `e006` (our fallback to stock login) and the board never joined the WPA2 AP.
+Cause: `do_request` leaves the algorithm field at 3; the stock sender (0x800a3acc) calls the check at 0x800c4f9c, which
+only accepts algorithm 0 or 1, and returns without reporting a failure, so the stock state machine never moves on.
+Fix: `stock_login()` in `src/join.c` writes 0 to the message algorithm (elem+6) and to pAd+0x15462 before calling the stock
+sender. PC test: `stock_req` now asserts that. After the fix: 10 of 10 AP switches rejoined (12-32 s), no restart,
+no "sanity check" line; the same loop in the final regression: 10 of 10 again (14-26 s). The 2 restarts in 7 before the fix are
+the only restarts seen in these tests, so the link to the restart is strong but the exact restart mechanism is not shown.
+
+### Unprotected deauth/disassoc
+Baseline (build before the change): forged unprotected unicast deauth and disassoc from the AP's address made the board leave;
+forged broadcast ones and unicast frames marked protected with junk had no effect. So stock ignores group-addressed
+deauth/disassoc and the hardware discards bad protected frames.
+Change: classifier words 0x801e2644 (disassoc) and 0x801e264c (deauth) now go to flash slots 7 and 8 (`sae_disassoc`,
+`sae_deauth` in `entry.S`) which call `leave_rx` (`join.c`): an unprotected one from our BSSID, more than 2 s after the pairwise
+key, is dropped and a protected SA Query request is sent (5a0d). The router's response (5a0c) clears the question. A second
+unprotected frame at least 2 s later with the question open is obeyed (5a0f). Flash code now 22172 bytes (limit 22464).
+Board results: forged deauth and disassoc, two each: board stayed (5a0d, 5a0c, again 5a0d, 5a0c), ping 30 of 30; AP crash
+(`vanish`: ESP32 `abort()`, no AP, two forged deauths 2.5 s apart): 5a0d then 5a0f and the board left and rejoined in 2 of 3
+runs; in the 3rd it noticed the lost link first. A clean ESP32 restart is no test of this (it sends a protected goodbye).
+
+### IGTK
+Not implemented, on purpose. Stock ignores broadcast deauth/disassoc (6 forged frames), so verifying BIP-protected broadcasts adds
+nothing for deauth/disassoc. Details and the work needed if it is ever wanted: `docs/firmware_skill.md` 5.4.
+
+### Regression on the final build (image sha256 f7827f49..., 843420 bytes)
+20 board restarts: 20 of 20 joined (22-44 s), ESP32 ping 20 of 20. SA Query real: answered. SA Query wrong id: board removed
+(a first run of the script said "not rejoined" because the script took its join count too late: the log shows the board joined
+4 s after removal; script fixed). Mixed AP: ping 10 of 10. Group key renewal every 20 s: broadcast discovery 5 of 5.
+AP WPA3 -> WPA2-only, board on WPA3: 10 of 10 rejoined, 14-26 s, wired web never went down.
+Not tested: power cycle (needs unplugging), phone hotspot, heartbeat NET direction, a real browser Apply.
+Test tools added: `tools/test/esp_console.py`, `esp_lib.sh`, `esp_suite.sh`; the ESP32 sketch gained `forge`, `reboot`, `vanish`
+and a default board address. How all of it works: `docs/firmware_skill.md`.

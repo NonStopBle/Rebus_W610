@@ -113,8 +113,9 @@ patched firmware also joins WPA3-Personal and WPA2/WPA3 mixed networks.
 
 | File | What it is |
 |---|---|
-| `usr_w610_wpa3.img` | Current. WPA3 + Debug COM box. Byte-identical to what `./build.sh` makes |
-| `usr_w610_wpa3_previous.img` | Previous build (no Debug COM box). Polls when Custom Heartbeat is "on" |
+| `usr_w610_wpa3.img` | Current. WPA3, Debug COM box, SA Query, deauth/disassoc check, fixed fallback to WPA2 login (2026-12-15). Byte-identical to what `./build.sh` makes |
+| `usr_w610_wpa3_previous.img` | Build of 2026-12-14/15 morning (Debug COM, SA Query, but the fallback bug and no deauth check) |
+| `usr_w610_wpa3_no_debugcom.img` | Older build without the Debug COM box. Polls when Custom Heartbeat is "on" |
 | `usr_w610_stock.img` | Stock firmware, cut from our flash dump. Use it to go back |
 | `SHA256SUMS` | Check with `sha256sum -c SHA256SUMS` |
 
@@ -179,18 +180,37 @@ Scripted version: [`../tools/device/flash_all.sh`](tools/device/flash_all.sh).
 | Debug COM on | About 100 polls/s, ping 20 of 20 |
 | Upload and WPA3 save in normal heartbeat mode | Board came back working |
 
+Tests of 2026-12-15 (ESP32 as the access point, same board, final build):
+
+| Test | Result |
+|---|---|
+| Join the ESP32 test AP (WPA3 only), 20 board restarts | 20 of 20 joined (22-44 s), ping 20 of 20 |
+| SA Query from the AP | Answered; with a wrong id the board is removed, so the test can fail |
+| Forged unprotected deauth/disassoc (2 each) | Board stays: it asks the AP, which answers |
+| Forged broadcast deauth/disassoc, forged "protected" junk | Ignored |
+| AP crash, then two forged deauths nobody can answer | Board obeys the second one and rejoins (2 of 3 runs; the 3rd rejoined by lost-link first) |
+| WPA2/WPA3 mixed AP | Joins, ping 10 of 10 |
+| Group key renewal every 20 s | 5 of 5 broadcasts still answered |
+| WPA3 AP changed to WPA2-only, board set to WPA3 (10 times) | Rejoined each time in 14-26 s, no restart (before the fix: 2 restarts in 7) |
+
 ### Not done, and known problems
 
-- Full PMF is missing: SA Query, protected deauth/disassoc, IGTK.
-- Rare hang: web, telnet and Wi-Fi stopped once in 22 restarts (previous build); unplugging
-  recovers it. Once the board was also unreachable after a power cycle. Cause unknown.
-- Not tested on the current build: power cycle, repeated restarts, mixed mode, heartbeat NET
-  direction, rekey, router restart, Apply pressed by hand in a real browser.
+- Power cycle test (unplug and replug) is not done on the current build.
+- IGTK (protection of broadcast management frames) is not implemented on purpose: the stock
+  firmware already ignores broadcast deauth/disassoc (measured), so it would add nothing against
+  forged disconnects. Reasoning and what to do if you want it: `docs/firmware_skill.md` section 5.4.
+- Rare hang: web, telnet and Wi-Fi stopped once in 22 restarts (a previous build); unplugging
+  recovers it. Once the board was also unreachable after a power cycle. Not seen again in 70+ restarts
+  and 20 AP switches since 2026-12-15. The cause is unknown (the fallback bug fixed on 2026-12-15 is a suspect for
+  the restarts, not proven for the hang).
+- Not tested on the current build: heartbeat NET direction, Apply pressed by hand in a real
+  browser, a phone or laptop hotspot (tests used the ESP32 test AP).
 - Block Ack aggregation (`WLN_HT_AutoBA`, on no web page) was set to 0 on our board; only the
   Block Ack *response* is protected (`tools/device/set_ba.py`).
 - SAE has no H2E and no anti-clogging token. Routers that require H2E will not work.
 
-Full investigation log: [`../docs/WPA3.md`](docs/WPA3.md).
+Full investigation log: [`../docs/WPA3.md`](docs/WPA3.md). **Hand-off guide with every technique, the test bench
+and the recovery steps: [`docs/firmware_skill.md`](docs/firmware_skill.md).**
 
 <p align="center">
   <img src="asset/fig_survey.png" width="900" alt="Site survey on the patched board, listing SAT as WPA3SAE. Other network names are blurred.">
@@ -283,9 +303,12 @@ says how far it is. Compared with the Rebus sources on 2026-12-14.
 - [X] WPA3 and WPA2/WPA3 choices on the web page
 - [X] Site survey shows WPA3
 - [X] Fix WPA3 ping jitter
-- [ ] Full PMF: SA Query, protected deauth/disassoc, IGTK
-- [ ] Fix the rare hang
-- [ ] Power cycle, router restart and rekey tests on the current build
+- [X] PMF: SA Query, unprotected deauth/disassoc checked with SA Query
+- [ ] PMF: IGTK (skipped on purpose, see `docs/firmware_skill.md` 5.4)
+- [X] Fix the restart on a WPA2-only router while set to WPA3
+- [ ] Rare hang (not seen again, cause unknown)
+- [X] Router restart and rekey tests
+- [ ] Power cycle test on the current build
 
 ### Goal 2: behave like Rebus
 
@@ -597,6 +620,8 @@ UART about 100 times a second, and the register address carries a status code:
 | Code | Meaning |
 |---|---|
 | `5ae0` | SAE hooks enabled |
+| `5a9e` | SA Query request from the router answered |
+| `5a0d` / `5a0c` / `5a0f` | unprotected deauth held and router asked / router answered (forged) / no answer, obeyed |
 | `5ae1` / `5ae2` | commit sent / router commit ok, confirm sent |
 | `600d` / `4a01` | confirm ok / pairwise key derived |
 | `e001`-`e005` | password length, commit failed, bad commit, bad confirm, no memory |
@@ -639,6 +664,8 @@ measurement and wrong turn is [`docs/WPA3.md`](docs/WPA3.md); other notes are
 | `0x800dc168-70` | Message 3 key data | AES unwrap |
 | `0x800da7b4` | MIC key version | Send version 0 with AES-CMAC |
 | `0x8011d688` | Block Ack response send | Encrypt it (CCMP) |
+| `0x801e2650` | Management jump table, action entry | Answer SA Query |
+| `0x801e2644`, `0x801e264c` | Management jump table, disassoc and deauth | Ask the router before believing an unprotected one |
 | `0x800d20d8`, `0x80012864` | Site survey line and web table | Name WPA3 networks |
 | `0x801ab590`, `0x800e2b08` | String compares | Treat WPA3 mode names like WPA2PSK |
 

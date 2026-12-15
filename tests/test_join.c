@@ -22,12 +22,13 @@ static struct ram ram;
 static u8 pad[0x70000], tx[1700]; static unsigned txlen; static int armed, enq, stock_reqs, stock_rsps, ticks;
 static int fw_alloc(void *p, u8 **b, u32 n) { *b = mmap(0, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0); return *b == MAP_FAILED; }
 static void fw_free(void *p, u8 *b) {}
-static void fw_header(void *p, u8 *h, int sub, int tods, const u8 *da, const u8 *bssid, int i) { assert(sub == 11); memset(h, 0, 24); h[0] = 0xb0; memcpy(h + 4, da, 6); memcpy(h + 16, bssid, 6); memcpy(h + 10, "\2\0\0\0\0\2", 6); }
+static void fw_header(void *p, u8 *h, int sub, int tods, const u8 *da, const u8 *bssid, int i) { assert(sub == 11 || sub == 13); memset(h, 0, 24); h[0] = sub << 4; memcpy(h + 4, da, 6); memcpy(h + 16, bssid, 6); memcpy(h + 10, "\2\0\0\0\0\2", 6); }
 static void fw_send(void *p, int q, u8 *b, u32 n) { memcpy(tx, b, n); txlen = n; }
 static void fw_cancel(void *t, u8 *f) { armed = 0; }
-static void fw_arm(void *t, u32 ms) { assert(t == pad + 0x687d8 && ms == 300); armed = 1; }
+static void fw_arm(void *t, u32 ms) { assert(t == pad + 0x687d8 && (ms == 300 || ms == 2000)); armed = 1; }
 static void fw_enq(void *p, int m, int t, u32 len, void *msg, u32 half) { static const u8 z[10] = {0,0,0,0,0,0,0,0,0,0xff}; assert(m == 22 && t == 2 && len == 10 && half == 0 && !memcmp(msg, z, 10)); enq++; }
-static void stock_req(void *p, u8 *e) { stock_reqs++; }
+/* the stock sender refuses any algorithm but open (0) and shared key (1) */
+static void stock_req(void *p, u8 *e) { assert(*(u16 *)(e + 1636) || *(u16 *)(e + 6) < 2); stock_reqs++; }
 static void stock_rsp(void *p, u8 *e) { stock_rsps++; }
 static u32 now = 200; static u32 fw_uptime(u32 *p) { return now; }
 static u32 cycles(void) { return ticks += 12345; }
@@ -35,7 +36,7 @@ static u32 cycles(void) { return ticks += 12345; }
 #include <openssl/aes.h>
 static u32 slot;
 #define BATX_SLOT slot
-#define MGMT_TX_ENTRY 0x9c118c2cu
+#define MGMT_TX_ENTRY 0x9c11882cu
 static int fw_aes(const u8 *in, u32 n, const u8 *key, u32 kl, u8 *out, u32 *ol)
 { AES_KEY k; assert(n == 16 && kl == 16 && *ol >= 16); AES_set_encrypt_key(key, 128, &k); AES_encrypt(in, out, &k); return 0; }
 u8 *ccmp_encrypt(const u8 *tk, u8 *frame, size_t len, size_t hdrlen, const u8 *qos, const u8 *a1,
@@ -52,7 +53,7 @@ static void rx(int seq, int status, const u8 *body, unsigned n)
     sae_rx(pad, elem);
 }
 static u16 code(void) { return ram.log[(ram.wr - 1) & 7]; }
-static void request(void) { u8 e[1700] = {0}; *(u16 *)(e + 1636) = 0; txlen = 0; sae_send(pad, e); }
+static void request(void) { u8 e[1700] = {0}; *(u16 *)(e + 6) = 3; *(u16 *)(e + 1636) = 0; txlen = 0; sae_send(pad, e); }
 
 int main(void)
 {
@@ -107,6 +108,49 @@ int main(void)
                 ref[1] |= 0x40;
                 assert(!memcmp(tx, ref, rl));
                 free(ref);
+            }
+            {   /* SA Query: protected response with the request's id, nothing for anything else */
+                u8 q[34] = {0xd0, 0x40}, want[28] = {0xd0, 0}; size_t rl;
+                memcpy(q + 10, bss, 6); q[24] = 8; q[26] = 0x12; q[27] = round;
+                txlen = 0; action_rx(q);
+                memcpy(want + 4, bss, 6); memcpy(want + 10, sta, 6); memcpy(want + 16, bss, 6);
+                want[24] = 8; want[25] = 1; want[26] = 0x12; want[27] = round;
+                u32 n = c->pn; u8 pn[6] = {0, 0, n >> 24, n >> 16, n >> 8, n};
+                u8 *ref = ccmp_encrypt(tk, want, 28, 24, NULL, NULL, NULL, NULL, pn, 0, &rl);
+                assert(ref && rl == 44 && txlen == 44);
+                ref[1] |= 0x40;
+                assert(!memcmp(tx, ref, rl) && code() == 0x5a9e);
+                free(ref);
+                txlen = 0; q[1] = 0; action_rx(q); q[1] = 0x40;
+                q[25] = 1; action_rx(q); q[25] = 0;
+                q[10] ^= 2; action_rx(q);
+                assert(!txlen);
+            }
+            {   /* unprotected deauth/disassoc: asked back with SA Query before it is believed */
+                u8 d[26] = {0xc0, 0}, want[28] = {0xd0, 0}, r[34] = {0xd0, 0x40}; size_t rl;
+                memcpy(d + 4, sta, 6); memcpy(d + 10, bss, 6); d[24] = 7;
+                txlen = 0; assert(!leave_rx(d) && !txlen);                /* keys just derived */
+                now += 3;
+                assert(leave_rx(d) == 1 && txlen == 44 && code() == 0x5a0d);
+                memcpy(want + 4, bss, 6); memcpy(want + 10, sta, 6); memcpy(want + 16, bss, 6);
+                want[24] = 8; want[26] = c->id; want[27] = c->id >> 8;
+                u32 n = c->pn; u8 pn[6] = {0, 0, n >> 24, n >> 16, n >> 8, n};
+                u8 *ref = ccmp_encrypt(tk, want, 28, 24, NULL, NULL, NULL, NULL, pn, 0, &rl);
+                assert(ref && rl == 44); ref[1] |= 0x40; assert(!memcmp(tx, ref, rl)); free(ref);
+                txlen = 0; assert(leave_rx(d) == 1 && !txlen);            /* still waiting */
+                memcpy(r + 10, bss, 6); r[24] = 8; r[25] = 1; r[26] = c->id ^ 1; r[27] = c->id >> 8;
+                action_rx(r); assert(c->asked);                           /* wrong id */
+                r[26] = c->id; action_rx(r); assert(!c->asked && code() == 0x5a0c);
+                now += 3;
+                assert(leave_rx(d) == 1 && txlen == 44);                  /* answered: asks again */
+                now += 2;
+                assert(!leave_rx(d) && code() == 0x5a0f);                 /* no answer: believed */
+                assert(leave_rx(d) == 1); now += 31;
+                assert(leave_rx(d) == 1);                                 /* old question expired */
+                txlen = 0; d[1] = 0x40; assert(!leave_rx(d)); d[1] = 0;
+                d[10] ^= 2; assert(!leave_rx(d)); d[10] ^= 2;
+                memset(d + 4, 0xff, 6); assert(!leave_rx(d)); memcpy(d + 4, sta, 6);
+                ram.sae = 0; assert(!leave_rx(d) && !txlen); ram.sae = 1;
             }
             f[24] = 4; sae_mgmt_tx(pad, 0, f, 40); assert(txlen == 40 && !memcmp(tx, f, 40));   /* public action */
             f[24] = 3; f[4] ^= 2; sae_mgmt_tx(pad, 0, f, 40); assert(txlen == 40 && !memcmp(tx, f, 40));

@@ -73,7 +73,7 @@ stub_ptk:
     lw    $t9, -23408($t9)
     beqz  $t9, 1f
     lui   $t9, 0x9c11
-    ori   $t9, $t9, 0x8c14        /* flash: sae_ptk */
+    ori   $t9, $t9, 0x8814        /* flash: sae_ptk */
     jr    $t9
     nop
 1:  j     0x800db574
@@ -86,7 +86,7 @@ hook_auth_req:
     lw    $v0, -23440($v0)
     beqz  $v0, 1f
     lui   $t9, 0x9c11
-    ori   $t9, $t9, 0x8c04        /* flash: sae_send */
+    ori   $t9, $t9, 0x8804        /* flash: sae_send */
     jr    $t9
     nop
 1:  lui   $t9, 0x800a
@@ -104,7 +104,7 @@ hook_auth_rsp:
     li    $v1, 3
     bne   $v0, $v1, 1f
     lui   $t9, 0x9c11
-    ori   $t9, $t9, 0x8c0c        /* flash: sae_rx */
+    ori   $t9, $t9, 0x880c        /* flash: sae_rx */
     jr    $t9
     nop
 1:  lui   $t9, 0x800a
@@ -154,7 +154,7 @@ stub_scan:
     lw    $t9, -23404($t9)        /* 0x8001a494: struct ram .scan */
     beqz  $t9, 1f
     lui   $t9, 0x9c11
-    ori   $t9, $t9, 0x8c24        /* flash: sae_scan */
+    ori   $t9, $t9, 0x8824        /* flash: sae_scan */
     move  $a0, $s2
     jalr  $t9
     move  $a1, $sp

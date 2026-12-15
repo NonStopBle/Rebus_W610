@@ -10,13 +10,19 @@ says how far it is. Compared with the Rebus sources on 2026-12-14.
 - [X] Run our own code, including from flash
 - [X] SAE handshake, checked against hostap
 - [X] Join a WPA3-only network
-- [X] Join a WPA2/WPA3 mixed network (one trial, earlier build)
+- [X] Join a WPA2/WPA3 mixed network
 - [X] WPA3 and WPA2/WPA3 choices on the web page
 - [X] Site survey shows WPA3
 - [X] Fix WPA3 ping jitter
-- [ ] Full PMF: SA Query, protected deauth/disassoc, IGTK
-- [ ] Fix the rare hang
-- [ ] Power cycle, router restart and rekey tests on the current build
+- [X] PMF: SA Query, protected deauth/disassoc
+- [X] Unprotected deauth/disassoc: ask the router with SA Query first (forged ones are ignored, 2026-12-15)
+- [ ] PMF: IGTK (broadcast protection). Skipped on purpose: stock already ignores broadcast deauth/disassoc, see docs/firmware_skill.md 5.4
+- [X] Fix the restart after repeated unanswered logins (WPA3 setting, WPA2-only router): the fallback to stock login was refused because the algorithm stayed 3
+- [X] Router restart and group rekey tests
+- [X] Hand-off guide: docs/firmware_skill.md
+- [ ] Not tested yet: phone hotspot, heartbeat NET direction, Apply pressed in a real browser
+- [ ] Power cycle test on the current build (needs unplugging the board)
+- [ ] Rare hang from 2026-12-14: not seen again, cause unknown
 
 ## Goal 2: behave like Rebus
 

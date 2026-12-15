@@ -1,0 +1,32 @@
+"""Cut the uImage out of new_join.bin into upload_join.img (web upload) and check it."""
+import lzma, struct, zlib
+def uimage(f):
+    d = open(f, 'rb').read()
+    n = struct.unpack('>I', d[0x5000c:0x50010])[0]
+    return d, d[0x50000:0x50040+n]
+def unpack(img):
+    h = bytearray(img[:64]); crc = struct.unpack('>I', h[4:8])[0]; h[4:8] = bytes(4)
+    assert zlib.crc32(h) == crc, 'header CRC'
+    assert zlib.crc32(img[64:]) == struct.unpack('>I', img[24:28])[0], 'data CRC'
+    return lzma.LZMADecompressor(format=lzma.FORMAT_ALONE).decompress(img[64+9280:])
+full, img = uimage('new_join.bin')
+stock_full, stock = uimage('../dumps/backup_good.bin')
+new, old = unpack(img), unpack(stock)
+assert full[0x50000+len(img):0x150000].count(0xff) == 0x100000 - len(img), 'data after image'
+assert full[:0x50000] == stock_full[:0x50000] and full[0x150000:] == stock_full[0x150000:]
+assert len(img) < 0xce000, 'too big for web upload'
+assert img[136:156] == stock[136:156] and img[64:64+9280] == stock[64:64+9280], 'ID/loader differ'
+assert len(new) == len(old)
+diff = [i for i in range(len(new)) if new[i] != old[i]]
+words = [0x8009bbbc, 0x801e2644, 0x801e2648, 0x801e264c, 0x801e2650, 0x800dec24, 0x800dc168, 0x800dc16c, 0x800dc170, 0x800da7b4, 0x800da7b8, 0x800ddf6c, 0x801ab590, 0x801ab594, 0x800e2b08, 0x800e2b0c, 0x800a2424, 0x800a2430, 0x800a248c, 0x800a2494,
+         0x800d20d8, 0x800d20dc, 0x80012864, 0x80012868, 0x8011d688,
+         0x800b8d00, 0x800b8908]
+for i in diff:
+    v = i + 0x80000400
+    assert (0x8001a00c <= v < 0x8001a498 or 0x2024c1 <= i < 0x2024c1 + 400000 or 0x2049b4 <= i < 0x2049b4 + 6000 or 0x20ab54 <= i < 0x20ab54 + 4932 or v & ~3 in words or any(o <= i < o + n for o, n in (map(int, l.split()) for l in open('pages.txt')))), ('unexpected change', hex(v))
+assert new[0x8001a470 - 0x80000400:0x8001a498 - 0x80000400] == bytes(0x28), 'RAM data area not zero' 
+print('unpacked size', len(new), '(same as stock); diff', hex(diff[0]+0x80000400), '-', hex(diff[-1]+0x80000400))
+assert img[0xc8800:] == open('flash.bin', 'rb').read(), 'flash code'
+assert 0x50000 + 0xc8800 == 0x118800
+open('upload_join.img', 'wb').write(img)
+print('upload_join.img', len(img), 'bytes')

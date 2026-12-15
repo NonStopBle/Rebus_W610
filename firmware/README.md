@@ -5,8 +5,9 @@ patched firmware also joins **WPA3-Personal** and **WPA2/WPA3 mixed** networks.
 
 | File | What it is |
 |---|---|
-| `usr_w610_wpa3.img` | **Current.** WPA3 + Debug COM box. Byte-identical to what `./build.sh` makes |
-| `usr_w610_wpa3_previous.img` | Previous build (no Debug COM box). Polls when Custom Heartbeat is "on" |
+| `usr_w610_wpa3.img` | **Current.** WPA3, Debug COM box, SA Query, deauth/disassoc check, fixed fallback to WPA2 login (2026-12-15). Byte-identical to what `./build.sh` makes |
+| `usr_w610_wpa3_previous.img` | Build of 2026-12-14/15 morning (Debug COM, SA Query, but the fallback bug and no deauth check) |
+| `usr_w610_wpa3_no_debugcom.img` | Older build without the Debug COM box. Polls when Custom Heartbeat is "on" |
 | `usr_w610_stock.img` | Stock firmware, cut from our flash dump. Use it to go back |
 | `SHA256SUMS` | Check with `sha256sum -c SHA256SUMS` |
 
@@ -73,13 +74,18 @@ Scripted version: [`../tools/device/flash_all.sh`](../tools/device/flash_all.sh)
 
 ## Not done, and known problems
 
-- **Full PMF is missing**: SA Query, protected deauth/disassoc, IGTK.
-- **Rare hang**: web, telnet and Wi-Fi stopped once in 22 restarts (previous build); unplugging
-  recovers it. Once the board was also unreachable after a power cycle. Cause unknown.
-- Not tested on the current build: power cycle, repeated restarts, mixed mode, heartbeat NET
-  direction, rekey, router restart, Apply pressed by hand in a real browser.
+- Power cycle test (unplug and replug) is not done on the current build.
+- IGTK (protection of broadcast management frames) is not implemented on purpose: the stock
+  firmware already ignores broadcast deauth/disassoc (measured), so it would add nothing against
+  forged disconnects. Reasoning and what to do if you want it: `docs/firmware_skill.md` section 5.4.
+- Rare hang: web, telnet and Wi-Fi stopped once in 22 restarts (a previous build); unplugging
+  recovers it. Once the board was also unreachable after a power cycle. Not seen again in 70+ restarts
+  and 20 AP switches since 2026-12-15. The cause is unknown (the fallback bug fixed on 2026-12-15 is a suspect for
+  the restarts, not proven for the hang).
+- Not tested on the current build: heartbeat NET direction, Apply pressed by hand in a real
+  browser, a phone or laptop hotspot (tests used the ESP32 test AP).
 - Block Ack aggregation (`WLN_HT_AutoBA`, on no web page) was set to 0 on our board; only the
   Block Ack *response* is protected (`tools/device/set_ba.py`).
 - SAE has no H2E and no anti-clogging token. Routers that require H2E will not work.
 
-Full investigation log: [`../docs/WPA3.md`](../docs/WPA3.md).
+Full investigation log: [`../docs/WPA3.md`](../docs/WPA3.md). How to patch it yourself: [`../docs/firmware_skill.md`](../docs/firmware_skill.md).
