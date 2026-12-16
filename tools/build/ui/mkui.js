@@ -83,11 +83,21 @@ const out = process.argv[2] || path.join(__dirname, '../../../build/usr_ui.html'
   rep('loadNetConfig(),', 'loadNetConfig(), loadEth(),');
   rep('readonly style="color:var(--accent-color);"', 'style="color:var(--accent-color);"');
   const ver = process.env.UIVER || 'USR-W610 UI';
-  js += '\nwindow.UIVER=' + JSON.stringify(ver) + ';\n' + fs.readFileSync(W + '/w610.js', 'utf8') + '\n' + fs.readFileSync(W + '/nodered.js', 'utf8') + '\n' + fs.readFileSync(W + '/extras.js', 'utf8') + '\n' + fs.readFileSync(W + '/disc.js', 'utf8') + '\n' + fs.readFileSync(W + '/conmon.js', 'utf8');
+  js += '\nwindow.UIVER=' + JSON.stringify(ver) + ';\n' + fs.readFileSync(W + '/w610.js', 'utf8') + '\n' + fs.readFileSync(W + '/extras.js', 'utf8');
+  // Second script, loaded on first use (flash page /EN/usr2.html, src/webui/lazy.js has the stubs the core page keeps): Node-RED decoder window, Discovery, Connection Monitor.
+  // The "?" button of the Node-RED window is made at load by the code after its last function, so that part stays in the core page.
+  const nr = fs.readFileSync(W + '/nodered.js', 'utf8'), nrCut = nr.indexOf("document.addEventListener('DOMContentLoaded'"); if (nrCut < 0) throw new Error('nodered.js changed');
+  let lazyJs = nr.slice(0, nrCut) + '\n' + fs.readFileSync(W + '/disc.js', 'utf8') + '\n' + fs.readFileSync(W + '/conmon.js', 'utf8') + '\n_lzReady();\n';
+  { // top-level let/const of the lazy code become var: it runs through an indirect eval, where they would stay private, and the page's inline handlers use some (_discMode)
+    const a = acorn.parse(lazyJs, { ecmaVersion: 2022 }), cuts = [];
+    for (const n of a.body) if (n.type === 'VariableDeclaration' && n.kind !== 'var') cuts.push([n.start, n.kind.length]);
+    cuts.reverse().forEach(([at, len]) => { lazyJs = lazyJs.slice(0, at) + 'var' + lazyJs.slice(at + len); });
+  }
+  js += '\n' + fs.readFileSync(W + '/lazy.js', 'utf8') + '\n' + nr.slice(nrCut);
 
   // ---------- one file ----------
   // drop CSS rules whose classes / ids appear nowhere in the page or the script (the raw page is kept in scarce flash)
-  const words = new Set((d.body.outerHTML + js).match(/[A-Za-z_][\w-]*/g));
+  const words = new Set((d.body.outerHTML + js + lazyJs).match(/[A-Za-z_][\w-]*/g));
   const purge = c => {
     let o = '', i = 0;
     while (i < c.length) {
@@ -174,6 +184,25 @@ input,select{max-width:none;width:100%;font-size:16px;min-height:38px}
   d.title = 'USR-W610';
   const html = await HM.minify('<!DOCTYPE html>' + d.documentElement.outerHTML, { collapseWhitespace: true, conservativeCollapse: false, removeComments: true, minifyCSS: false, minifyJS: false });
   fs.mkdirSync(path.dirname(out), { recursive: true });
-  fs.writeFileSync(out, html);
-  console.log('wrote', out, html.length, 'bytes (css', css.length, 'js', min.code.length, ')');
+  fs.writeFileSync(out.replace(/\.html$/, '_raw.html'), html);
+  const min2 = await Terser.minify(lazyJs, { compress: { passes: 2 }, mangle: { toplevel: false }, format: { comments: false } });
+  if (min2.error) throw min2.error;
+  // The shipped files hold the page and the second script as base64 of gzip, unpacked by the browser (DecompressionStream): the board's server cannot send gzip,
+  // so this takes the 150 KB page to about 52 KB on the wire. Why gzip and not raw deflate: the stock Wi-Fi driver of the board sometimes writes the Ethernet/IP/TCP
+  // header of a segment over the first 66 bytes of that segment's data (seen 2026-12-16: 4 of 25 loads of a 52 KB page over Wi-Fi, never wired, stock pages too),
+  // TCP cannot notice it, and gzip has a CRC32 that DecompressionStream checks. A bad copy is dropped and fetched again.
+  const zlib = require('zlib'), b64 = t => zlib.gzipSync(Buffer.from(t, 'utf8'), { level: 9 }).toString('base64');
+  // The data sits in a <textarea> (bytes the driver damaged are only text there; in a JS string a damaged quote or line break would stop the script from parsing at all),
+  // a watchdog before it reloads the page if the script below never got to run, and a failed unpack reloads too. At most 6 reloads, then a message.
+  const stub = '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>USR-W610</title></head><body style="background:#121212;color:#999;font:14px sans-serif">Loading...'
+    + '<script>function rl(m){var n=+sessionStorage.n||0;if(n<6){sessionStorage.n=n+1;location.reload()}else document.body.textContent=m}setTimeout(function(){window.ok||rl("The page did not load, reload it.")},15000)</script>'
+    + '<textarea id="z" hidden>' + b64(html) + '</textarea>'
+    + '<script>(async function(){var u=Uint8Array.from(atob(document.getElementById("z").value),function(c){return c.charCodeAt(0)});'
+    + 'return await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"))).text()})().then(function(t){ok=1;sessionStorage.n=0;document.open();document.write(t);document.close()},function(e){rl("This page needs a current browser or a better connection: "+e)})</script></body></html>';
+  fs.writeFileSync(out, stub);
+  // the second script: the base64 text alone (lazy.js fetches it, unpacks it and retries when the check fails)
+  const out2 = path.join(path.dirname(out), 'usr_ui2.js'), out2raw = path.join(path.dirname(out), 'usr_ui2_raw.js');
+  fs.writeFileSync(out2raw, min2.code);
+  fs.writeFileSync(out2, b64(min2.code));
+  console.log('wrote', out, stub.length, 'bytes (page', html.length, 'css', css.length, 'js', min.code.length, ') and', out2, fs.statSync(out2).size, 'bytes (script', min2.code.length, ')');
 })().catch(e => { console.error(e); process.exit(1); });

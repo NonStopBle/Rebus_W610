@@ -29,6 +29,9 @@ reg(0x800a2424, 0x800a2430, 0x800a3acc, sym['hook_auth_req'])
 reg(0x800a248c, 0x800a2494, 0x800a2bec, sym['hook_auth_rsp'])
 # WPA3 4-way handshake (key descriptor version 0)
 put(0x800dec24, 0x10c20000 | ((0x800deb24 - 0x800dec28) >> 2 & 0xffff), 0x10c00000 | ((0x800deb24 - 0x800dec28) >> 2 & 0xffff))  # accept 0 in place of 3
+# web server: the one HTTPD_proc thread reads a request with select(), timeout {5 s, 0} (helper 0x80009ed4). A connection that sends nothing (a browser's spare
+# socket, a port probe) blocked every other request for 5 s. 1 s still covers the gaps between the segments of a request or an upload; same length, no new thread.
+put(0x80009f34, 0x24020005, 0x24020001)
 put(0x800dc168, 0x24420006, 0x30420007)        # message 3 key data: AES unwrap unless version 1
 put(0x800dc16c, 0x30420007, 0x38420001)
 put(0x800dc170, 0x2c420002, 0x00000000)
@@ -61,6 +64,10 @@ put(0x800d20d8, 0x0c000000 | (0x801ab7c0 >> 2 & 0x3ffffff), jmpw(sym['stub_scan'
 put(0x800d20dc, 0x02802021, 0)
 put(0x80012864, 0x24c493f8, jmpw(sym['stub_survey']))
 put(0x80012868, 0x8c830004, 0)
+# socket zones: maxsockets 128 -> 256. The ripcb, udpcb, tcpcb and socket zones are each made from this word at boot (zinit takes count x size from the heap:
+# 176 + 248 + 584 + 248 bytes per slot, +157 KB; heap was 1477 KB free of 3106 KB). Closed connections hold a socket + tcpcb for about 12 s, so 10 page requests per
+# second used up all 128 and SYNs were dropped (docs: logs in w610-web-stalls memory).
+put(0x8023d494, 128, 256)
 # web page (English application page)
 at = 0x2024c1
 z = lzma.LZMADecompressor(format=lzma.FORMAT_ALONE); page = z.decompress(new[at:at+400000], max_length=4000000)

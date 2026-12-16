@@ -9,7 +9,7 @@ const state = async () => (await fetch(base + '/_state')).json();
 let alerts = [];
 async function open() {
   const dom = await JSDOM.fromURL(base + '/', { runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true, beforeParse(w) { w.fetch = (u, o) => fetch(new URL(u, base), o); w.confirm = () => true; w.alert = m => alerts.push(m); } });
-  await sleep(1500); return dom.window;
+  await sleep(1500); await new Promise(r => dom.window.lazyLoad(r)); return dom.window;   // the second script (Node-RED, Discovery, Connection Monitor) loads on first use
 }
 (async () => {
   try {

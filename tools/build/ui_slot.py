@@ -25,21 +25,30 @@ def _lz(data, like):                         # LZMA stream with the props of a s
     c = bytearray(lzma.compress(data, format=lzma.FORMAT_ALONE, filters=[{'id': lzma.FILTER_LZMA1, 'preset': 9 | lzma.PRESET_EXTREME, 'dict_size': d, 'lc': pr % 9, 'lp': pr // 9 % 5, 'pb': pr // 45}]))
     c[5:13] = struct.pack('<Q', len(data)); assert bytes(c[:5]) == new[like:like+5]; return bytes(c)
 CH = 24000                                       # pieces of the UI: the handler unpacks one at a time (src/uipage.c), so a request needs 24 KB of heap
-ui_blob = b''
-for _k in range(0, len(ui_full), CH):
-    _z = _lz(ui_full[_k:_k + CH], _off[34])
-    ui_blob += struct.pack('<I', len(_z)) + _z.ljust((len(_z) + 3) & ~3, b'\0')
-ui_blob += struct.pack('<I', 0)
+def _blob(full):                                  # [length word][LZMA piece, padded to 4 bytes] ... then a length of 0
+    out = b''
+    for _k in range(0, len(full), CH):
+        _z = _lz(full[_k:_k + CH], _off[34])
+        out += struct.pack('<I', len(_z)) + _z.ljust((len(_z) + 3) & ~3, b'\0')
+    return out + struct.pack('<I', 0)
+def _walk(blob):                                  # the way ui_page walks it: the data it would send
+    got, o = b'', 0
+    while True:
+        l = struct.unpack('<I', blob[o:o + 4])[0]
+        if not l: break
+        got += lzma.LZMADecompressor(format=lzma.FORMAT_ALONE).decompress(blob[o + 4:o + 4 + l]); o += 4 + ((l + 3) & ~3)
+    assert o + 4 == len(blob); return got
+# Two pages in flash, one handler: the UI, and a second script that the UI loads on first use (Node-RED window, Discovery, Connection Monitor:
+# src/webui/lazy.js has the stubs). They sit one after the other; the second page's pointer is the start of its first piece.
+ui2_full = open('usr_ui2.js', 'rb').read()
+blob1, blob2 = _blob(ui_full), _blob(ui2_full)
+assert _walk(blob1) == ui_full and _walk(blob2) == ui2_full
+ui_blob = blob1 + blob2
 ui_lz = ui_blob
-_j, _o, _got = b'', 0, b''                          # walk the blob the way ui_page does and check it gives the UI back
-while True:
-    _l = struct.unpack('<I', ui_blob[_o:_o + 4])[0]
-    if not _l: break
-    _got += lzma.LZMADecompressor(format=lzma.FORMAT_ALONE).decompress(ui_blob[_o + 4:_o + 4 + _l]); _o += 4 + ((_l + 3) & ~3)
-assert _got == ui_full and _o + 4 == len(ui_blob)
 UI_RES = (len(ui_blob) + 3) & ~3                 # bytes kept in flash, just before the Modbus block
 UI_AT_BODY = 0xC8800 - 64 - 0x4000 - UI_RES      # offset in the uImage body (patch_join.py puts the blob there)
 UI_PTR = 0xBC000000 + 0x50000 + 64 + UI_AT_BODY + 4   # flash is mapped uncached at 0xBC000000 + flash offset
+UI_PTR2 = UI_PTR + len(blob1)
 import subprocess
 _ui_handler = int(subprocess.check_output(['mipsel-linux-gnu-nm', 'modbus.elf']).decode().split(' T ui_page')[0].split('\n')[-1].split()[0], 16)
 assert _ui_handler >> 16 == 0x9c11, hex(_ui_handler)
@@ -68,6 +77,11 @@ assert _vals_handler >> 16 == 0x9c11, hex(_vals_handler)
 _vi = _names.index('/EN/set_lang_zhcn.html'); assert _vi == 49 and _tab[_vi][3] == 1
 _put(_tab[_vi][0] - UI_LOAD, b'/EN/vals.html\0')
 _put(_t + _vi*28 + 12, struct.pack('<I', 9)); _put(_t + _vi*28 + 16, struct.pack('<I', UI_PTR)); _put(_t + _vi*28 + 4, struct.pack('<I', _vals_handler))
+# second script: /EN/set_lang_en.html (the English language switch, nothing opens it) becomes /EN/usr2.html, same XIP trick and handler as the UI
+_ui2i = _names.index('/EN/set_lang_en.html'); assert _ui2i == 48 and _tab[_ui2i][3] == 1
+_put(_tab[_ui2i][0] - UI_LOAD, b'/EN/usr2.html\0')
+_put(_t + _ui2i*28 + 12, struct.pack('<I', 9)); _put(_t + _ui2i*28 + 16, struct.pack('<I', UI_PTR2)); _put(_t + _ui2i*28 + 4, struct.pack('<I', _ui_handler))
+print('second script', len(ui2_full), 'bytes, LZMA', len(blob2), 'at', hex(UI_PTR2))
 print('UI in flash', len(ui_full), 'bytes, LZMA', len(ui_lz), 'at', hex(UI_PTR), 'handler', hex(_ui_handler))
 # the main page: /index.htm (entry 0, which is what "/" asks for) is the UI itself, the same XIP page as /EN/usr.html: no redirect, no second page
 _put(_t + 0*28 + 12, struct.pack('<I', 9)); _put(_t + 0*28 + 16, struct.pack('<I', UI_PTR)); _put(_t + 0*28 + 4, struct.pack('<I', _ui_handler))

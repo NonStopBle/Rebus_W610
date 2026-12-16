@@ -8,7 +8,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   try {
     await sleep(500);
     const dom = await JSDOM.fromURL(base + '/', { runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true, beforeParse(w) { w.fetch = (u, o) => fetch(new URL(u, base), o); } });
-    const w = dom.window; await sleep(1500);
+    const w = dom.window; await sleep(1500); assert(!w._lzok, "second script not loaded before first use"); await new Promise(r => w.lazyLoad(r)); assert.strictEqual(w._lzok, 1);
     const $ = i => w.document.getElementById(i);
     assert($('connmon_body') && $('communication'), 'Connection Monitor table exists');
     const o = w.valsParse('U,5\nC,s,9,192.168.2.77,51234,100,2000,7\nC,a,10,0,0,5,6,0\nC,b,12,0,0,50,60,0\nJ,1,1,6,1,0000c03f\n');

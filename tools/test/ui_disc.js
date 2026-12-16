@@ -14,7 +14,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert([...w.document.querySelectorAll('.nav-item')].some(n => /Discovery Devices/.test(n.textContent)), 'nav item');
     const o = w.valsParse('M,9ca525d480d1\nV,7.03T.07\nD,3,USR-A|9ca525d48099|7.03T.07|0|0|80|192.168.2.55\nD,70,bad\nJ,1,1,6,1,0000c03f\n');
     assert.strictEqual(o.peers.length, 1); assert.strictEqual(o.peers[0].ip, '192.168.2.55'); assert.strictEqual(o.peers[0].mac, '9C:A5:25:D4:80:99');
-    w.showSection('discovery'); await w._discRefresh(); await sleep(800);
+    w.showSection('discovery'); await sleep(800); assert(w._lzok === 1, 'second script loaded on first use'); await w._discRefresh(); await sleep(800);
     const rows = [...$('disc_tbody').querySelectorAll('tr')];
     console.log(rows.map(r => r.textContent.replace(/\s+/g, ' ')).join(' | '));
     assert(rows.length >= 2 && /THIS DEVICE/.test(rows[0].textContent) && /192\.168\.2\.55/.test(rows[1].textContent), 'own row and the peer');

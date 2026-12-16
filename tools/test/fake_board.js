@@ -5,7 +5,7 @@ let cmN = 0;
 const http = require('http'), fs = require('fs'), path = require('path');
 const ids = require('../../src/webui/ids.json');
 let bootAt = Date.now() - 100000, blockedLive = false;
-const port = +process.argv[2] || 8080, pagef = process.argv[3] || path.join(__dirname, '../../build/usr_ui.html');
+const port = +process.argv[2] || 8080, pagef = process.argv[3] || path.join(__dirname, '../../build/usr_ui_raw.html');
 const def = {
   ssid_name: 'SAT', ssid_name3: 'SAT', S_SecurityMode: 'WPA3SAE', S_SecurityMode3: 'WPA3SAE', S_EncryptionType: 'AES', S_EncryptionType3: 'AES',
   S_EnTy_Pass_P: '12341234', S_EnTy_Pass_P3: '12341234', WAN_TYPE: '2', SWANIP: '172.16.6.231', SWANMSK: '255.255.248.0', SWANGW: '172.16.0.254',
@@ -24,6 +24,7 @@ const survey = '<tr><td><input type=radio name=selectedSSID value="Cafe" onClick
 http.createServer((q, r) => {
   let b = ''; q.on('data', c => b += c); q.on('end', () => {
     const u = q.url.split('?')[0]; log.push(q.method + ' ' + u + (q.method == 'POST' ? ' ' + b.slice(0, 300) : ''));
+    if (u == '/EN/usr2.html') { r.setHeader('Content-Type', 'text/html'); return r.end(fs.readFileSync(pagef.replace('usr_ui', 'usr_ui2').replace(/\.html$/, '.js'))); }   // the script loaded on first use
     if (u == '/' || u == '/index.htm') { r.setHeader('Content-Type', 'text/html'); return r.end(fs.readFileSync(pagef)); }
     if (u == '/_state') return r.end(JSON.stringify(Object.fromEntries(Object.entries(S).map(([k, v]) => [k, v.v]))));
     if (u == '/_log') return r.end(log.join('\n'));
