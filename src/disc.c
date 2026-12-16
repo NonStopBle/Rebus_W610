@@ -1,6 +1,7 @@
 /* Discovery on Socket B (stock "NET2": UDP, port 5501, broadcast address). Two parts, both in the Modbus block:
  *  - disc_recv: replaces the stock call of recv in the Socket B thread (hook at 0x80028c38, entered through stub_disc in hooks.S). It calls the stock
- *    recv; a datagram "AEI_DISC_USR|name|mac|fw|lat|lon|port|ip" goes into the peer table and the thread is told "nothing received" (-1). Everything
+ *    recv; a datagram "AEI_DISC_USR|name|mac|fw|lat|lon|port|ip" goes into the peer table and the thread is told "nothing received" (-1). Other "AEI_DISC..." datagrams (beacons
+ *    of other devices) are swallowed too, because the stock Socket B thread writes what it receives to the serial port. Everything
  *    else, and everything while Discovery is off (gw.disc 0), is passed on unchanged.
  *  - disc_beacon: sends our own datagram once a second (called from pm_check) through the stock extra_send on Socket B.
  * The stock recv does not tell the sender's address, so every beacon carries its own IP as the last field. */
@@ -33,7 +34,9 @@ int disc_recv(u32 s, u8 *b, u32 len)
 {
     int n = recv_stock(s, b, len);
     struct gw *g = (struct gw *)(unsigned long)RXB[2];
-    if (n < 20 || !g || !g->disc) return n;
+    if (n < 8 || !g || !g->disc) return n;
+    for (int i = 0; i < 8; i++) if (b[i] != PFX[i]) return n;     /* not a Discovery datagram: unchanged */
+    if (n < 20 || b[8] != '_') return -1;                           /* another vendor's beacon ("AEI_DISC|name|mac|..." of the other devices on 5501) or a short one: swallowed, else Socket B would write it to the serial port */
     for (int i = 0; i < 13; i++) if (b[i] != PFX[i]) return n;
     if (n > PEER_LEN - 1) n = PEER_LEN - 1;
     int k = 13, bars = 0;                           /* key = "AEI_DISC_USR|name|mac": up to the second bar after the prefix */
