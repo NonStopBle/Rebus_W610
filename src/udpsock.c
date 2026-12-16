@@ -55,8 +55,9 @@ void acl_tick(struct gw *g)                     /* about once a second */
     buf[0] = 0; cfg_get("M2M_REMOTE_HRTPAT", buf);
     char p[16]; p[0] = 0; cfg_get("M2M_NET_PORT", p);
     u32 port = num(p);
+    char *semi = buf; while (*semi && *semi != ';') semi++;       /* "<text>;<seq*256+slot>": the KICK request follows the text in the same key */
+    u32 kick = 0; if (*semi) { *semi = 0; kick = num(semi + 1); }
     acl_set(&g->acl, buf, (u16)((port & 255) << 8 | (port >> 8 & 255)));
-    p[0] = 0; cfg_get("SYS_RM_EN", p);
-    acl_kick(&g->acl, num(p));
+    acl_kick(&g->acl, kick);
 }
 #endif

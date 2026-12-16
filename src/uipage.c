@@ -54,7 +54,7 @@ void ui_page(void *ctx, const u8 *src)
  *                              a = the descriptor Socket A uses as TCP client or UDP, b = Socket B (ip, port and age 0: the page knows them from the settings);
  *                              rx and tx = bytes since the accept (s) or since the engine started (a, b)
  *   A,<text>                   UDP server access control, the saved setting (see udpacl.c); only while the engine runs
- *   Q,<slot>,<ip>,<port>,<rx>,<tx>,<age s>,<revoked>   one per client slot of it (port 0 = not heard yet); KICK = write seq*256+slot to SYS_RM_EN
+ *   Q,<slot>,<ip>,<port>,<rx>,<tx>,<age s>,<revoked>   one per client slot of it (port 0 = not heard yet); KICK = append ";seq*256+slot" to the access control text
  *   P                          the saved job text is not the one running (Live apply is blocked, or the change needs a restart); gone after any restart
  *   E                          the engine is not running (no job saved, or polling off)
  *   R,<seq>,<unit>,<result>    last Power Meter reset: result 0 = running, 1 = done, 2 = no reply, 3 = refused, 4 = write not confirmed

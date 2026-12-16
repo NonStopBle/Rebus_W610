@@ -132,8 +132,8 @@ function uartSet(b) {
     uart_stop: String(b.stopbits - 1), uart_fc: b.flow_control ? '1' : '0' }).then(function (r) { return r ? ok({ effect: 'restart' }) : bad('save'); });
 }
 // UDP server access control (src/udpacl.c): one stock setting, "<A|S>,<S|D>[,ip...]" (mode Auto/Specify, reply to Source port/Device port). The page reads it from the A line of
-// vals.html and writes it with do_cmd like a stock id; KICK writes seq * 256 + slot to a second unused setting.
-var ACL_ID = 0x11310200, KICK_ID = 0x01070100, _kseq = 1 + Math.floor(Math.random() * 254);
+// vals.html and writes it with do_cmd like a stock id; KICK appends ";seq * 256 + slot" to the same text (never SYS_RM_EN 0x01070100: the stock web server reads it).
+var ACL_ID = 0x11310200, _kseq = 1 + Math.floor(Math.random() * 254);
 function aclParse(t) {
   var p = (t || '').split(',');
   return { mode: p[0] == 'S', dev: p[1] == 'D', ips: p.slice(2).filter(function (x) { return x; }) };
@@ -143,7 +143,7 @@ function aclOk(ips) { return ips.length <= 10 && ips.every(function (x) { var m 
 function aclSave(b) { return post('do_cmd.html', { CMD: ' Application Setting', GO: 'app_config.html', SET0: ACL_ID + '=' + aclText(b.acl_mode, b.acl_dev, b.acl_ips) }); }
 function aclKick(slot) {                       // slot 1-10, 255 = all; a new sequence number every time
   _kseq = _kseq % 255 + 1;
-  return post('do_cmd.html', { CMD: ' Application Setting', GO: 'app_config.html', SET0: KICK_ID + '=' + (_kseq * 256 + slot) }).then(function (r) { if (typeof _cmRefresh == 'function') setTimeout(_cmRefresh, 1500); return r; });
+  return valsGet().catch(function () { return {}; }).then(function (v) { return post('do_cmd.html', { CMD: ' Application Setting', GO: 'app_config.html', SET0: ACL_ID + '=' + (v.acl || 'A,S') + ';' + (_kseq * 256 + slot) }); }).then(function (r) { if (typeof _cmRefresh == 'function') setTimeout(_cmRefresh, 1500); return r; });
 }
 function aclAdd(v) {
   var l = $('acl_list'); if (!l || l.children.length >= 10) return;

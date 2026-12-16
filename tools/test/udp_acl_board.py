@@ -1,8 +1,8 @@
 """UDP server access control on the real board (Socket A = UDP server, port 2102; needs rebus_sim.py on the data UART and the PC on the wired LAN + Wi-Fi).
-Changes the board settings M2M_REMOTE_HRTPAT and SYS_RM_EN only. usage: udp_acl_board.py [board_wired] [pc_wired] [board_wifi] [pc_wifi]"""
+Changes the board setting M2M_REMOTE_HRTPAT only. usage: udp_acl_board.py [board_wired] [pc_wired] [board_wifi] [pc_wifi]"""
 import re, socket, subprocess, sys, time
 BW, PW, BF, PF = (sys.argv[1:] + ['192.168.2.100', '192.168.2.81', '172.16.3.35', '172.16.1.222'][len(sys.argv) - 1:])[:4]
-ACL, KICK, PORT = 0x11310200, 0x01070100, 2102
+ACL, PORT = 0x11310200, 2102
 def web(*a): return subprocess.run(['curl', '-s', '-m', '5', '-u', 'admin:admin', *a], capture_output=True).stdout.decode('latin1')
 def setting(i, v): web('-d', 'CMD= Application Setting', '-d', 'GO=app_config.html', '--data-urlencode', f'SET0={i}={v}', f'http://{BW}/EN/do_cmd.html')
 def vals(): return web(f'http://{BW}/EN/vals.html')
@@ -56,7 +56,7 @@ try:
     # 6 KICK in Auto: the slot is removed and stays quiet until it sends again
     acl('A,S'); wired.close(); wired = sock(PW); wired.sendto(b'hi', (BW, PORT)); time.sleep(1.5)
     q = q_lines(); slot = q[0].split(',')[1]
-    setting(KICK, (random.randint(1, 254) << 8) + int(slot)); time.sleep(2.5)
+    setting(ACL, 'A,S;%d' % ((random.randint(1, 254) << 8) + int(slot))); time.sleep(2.5)    # KICK = the text + ';seq*256+slot' (never SYS_RM_EN: the stock web server reads it)
     q2 = q_lines(); check('KICK removes the slot', len(q2) == len(q) - 1, (q, q2)); a = count(wired, 4)
     check('KICK: kicked client gets nothing', a == 0, a)
     wired.sendto(b'hi', (BW, PORT)); a = count(wired, 4.5); check('A kicked client is back after it sends', a >= 1, a)

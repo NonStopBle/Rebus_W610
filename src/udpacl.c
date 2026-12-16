@@ -5,7 +5,7 @@
  *   mode  A = Auto (the 10 most recent distinct client IPs are remembered and answered), S = Specify (only the listed IPs, at most 10)
  *   reply S = reply to the client's own source port, D = reply to this device's port (M2M_NET_PORT)
  *   e.g. "S,S,172.16.6.115,172.16.6.20". An empty or missing text is "A,S" (Auto, source port).
- * KICK: the page writes the stock key SYS_RM_EN (id 0x01070100, unused by the stock code) as seq * 256 + slot + 1 (slot 255 + 1 = all); a new seq removes the slot.
+ * KICK: the page appends ";seq * 256 + slot" to the setting text (same key, M2M_REMOTE_HRTPAT); slot 255 = all, a new seq removes the slot. NOT SYS_RM_EN: the stock web server reads it (remote management enable, must be 1 or the web page is gone on the Wi-Fi side).
  * What the stock firmware does: the receive thread of Socket A writes the sender of every datagram straight into the reply address (0x802baf98), so any
  * stray packet takes over the replies, and only that one sender gets the periodic packets. Here: datagrams from a sender that is not allowed are dropped
  * (never reach the serial port), the 9-byte payload "#*!@#$%\r\n" removes the sender and is never forwarded, and every send goes to all allowed clients. */

@@ -16,7 +16,7 @@ const def = {
 };
 const S = {}, log = []; let pm = 0, engine = true;     // pm = last Power Meter result word the fake engine reports (seq << 16 | unit << 8 | result)
 for (const p in ids) for (const [n, i] of ids[p]) if (!S[n]) S[n] = { i: parseInt(i, 16), v: def[n] != null ? def[n] : '' };
-S.UDPACL = { i: 0x11310200, v: 'A,S' }; S.KICK = { i: 0x01070100, v: '0' }; const kicked = new Set();   // M2M_REMOTE_HRTPAT (access control text) and SYS_RM_EN (KICK), not printed by any page
+S.UDPACL = { i: 0x11310200, v: 'A,S' }; S.KICK = { i: -1, v: '0' }; const kicked = new Set();   // M2M_REMOTE_HRTPAT (access control text) and SYS_RM_EN (KICK), not printed by any page
 S.httpd_head = { i: 0x122d0200, v: '' };     // a stock setting that its page does not print (write only)
 const byId = {}; for (const n in S) byId[S[n].i] = n;
 const survey = '<tr><td><input type=radio name=selectedSSID value="Cafe" onClick="selectedSSIDChange(this.value,\'aa:bb:cc:dd:ee:01\',\'In\',6,\'AES\',\'WPA2PSK\')"></td><td>Cafe</td><td>aa:bb:cc:dd:ee:01</td><td>70</td><td>6</td><td>AES</td><td>WPA2PSK</td><td>In</td></tr>'
@@ -59,7 +59,7 @@ http.createServer((q, r) => {
     if (m && q.method == 'GET' && ids[m[1] + '.html']) return r.end('<script>' + ids[m[1] + '.html'].map(([n]) => `addCfg('${n}',0x${S[n].i.toString(16).padStart(8, '0')},'${S[n].v.replace(/'/g, "\\'")}');`).join('\n') + '</script>');
     if (m && q.method == 'POST') {
       const f = new URLSearchParams(b);
-      if (/^do_cmd/.test(m[1] + '.html')) for (const [k, v] of f) { const x = /^SET\d+$/.test(k) && /^(\d+)=([\s\S]*)$/.exec(v); if (x && byId[x[1]]) { S[byId[x[1]]].v = x[2]; if (byId[x[1]] == 'KICK') { const sl = +x[2] & 255; if (sl == 255) for (let q = 1; q <= 10; q++) kicked.add(q); else kicked.add(sl); } if (byId[x[1]] == 'UDPACL') kicked.clear(); if (byId[x[1]] == 'RMPORT') setTimeout(() => { pm = (+x[2] >> 8) << 16 | (+x[2] & 255) << 8 | (S.RMIP.v.split('.')[3] == '1' ? 1 : 5); }, 1200); } else if (/^SET/.test(k)) { r.statusCode = 400; return r.end('bad id'); } }
+      if (/^do_cmd/.test(m[1] + '.html')) for (const [k, v] of f) { const x = /^SET\d+$/.test(k) && /^(\d+)=([\s\S]*)$/.exec(v); if (x && byId[x[1]]) { S[byId[x[1]]].v = x[2]; if (byId[x[1]] == 'UDPACL') { const [txt, kk] = x[2].split(';'); S.UDPACL.v = txt; if (kk === undefined) kicked.clear(); else { S.KICK.v = kk; const sl = +kk & 255; if (sl == 255) for (let q = 1; q <= 10; q++) kicked.add(q); else kicked.add(sl); } } if (byId[x[1]] == 'RMPORT') setTimeout(() => { pm = (+x[2] >> 8) << 16 | (+x[2] & 255) << 8 | (S.RMIP.v.split('.')[3] == '1' ? 1 : 5); }, 1200); } else if (/^SET/.test(k)) { r.statusCode = 400; return r.end('bad id'); } }
       return r.end('ok');
     }
     r.statusCode = 404; r.end('404');
