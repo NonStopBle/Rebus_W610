@@ -68,6 +68,9 @@ put(0x80012868, 0x8c830004, 0)
 # 176 + 248 + 584 + 248 bytes per slot, +157 KB; heap was 1477 KB free of 3106 KB). Closed connections hold a socket + tcpcb for about 12 s, so 10 page requests per
 # second used up all 128 and SYNs were dropped (docs: logs in w610-web-stalls memory).
 put(0x8023d494, 128, 256)
+# Wi-Fi TX corruption: rt_ecos_send (0x80112c74), case of 2 send-list entries (header mbuf + payload mbuf in a cluster) wrote the 66-byte header into the cluster
+# headroom in front of the payload, i.e. over the tail of the previous segment still in the socket send buffer / TX queue. beqz v0 -> b: always copy (0x80112e1c).
+put(0x80112fb0, 0x1040ff9a, 0x1000ff9a)
 # web page (English application page)
 at = 0x2024c1
 z = lzma.LZMADecompressor(format=lzma.FORMAT_ALONE); page = z.decompress(new[at:at+400000], max_length=4000000)
