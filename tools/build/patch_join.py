@@ -42,6 +42,7 @@ put(0x8011d688, 0x0c000000 | (0x800bd3d0 >> 2 & 0x3ffffff), 0x0c000000 | (sym['s
 for at_ in (0x800b8d00, 0x800b8908):
     put(at_, 0x0c000000 | (0x800bd3d0 >> 2 & 0x3ffffff), 0x0c000000 | (sym['stub_batx'] >> 2 & 0x3ffffff))
 # action frames go through flash first, to answer SA Query (PMF)
+put(0x80028c38, 0x0c005e16, 0x0c000000 | (sym['stub_disc'] >> 2 & 0x3ffffff))      # Socket B: Discovery datagrams
 put(0x801e2650, 0x8009c704, 0x9c118800 + 52)
 # and deauth/disassoc, so that unprotected ones are checked first
 put(0x801e2644, 0x8009c744, 0x9c118800 + 60)
@@ -324,7 +325,7 @@ assert lzma.LZMADecompressor(format=lzma.FORMAT_ALONE).decompress(bytes(c)) == n
 body = body[:STUB] + bytes(c)
 # code that stays in flash
 AT = 0xC8800 - 64
-MB = 0x2000                      # Modbus block: the bytes just before the flash code (modbus.ld)
+MB = 0x3000                      # Modbus block: the bytes just before the flash code (modbus.ld)
 mb = open('modbus.bin', 'rb').read()
 assert len(mb) <= MB and mb[:4] == b'SUBM', 'modbus block'
 print('image', len(body), 'limit', AT - MB - UI_RES)

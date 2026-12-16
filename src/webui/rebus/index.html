@@ -1083,6 +1083,105 @@
             opacity: 0.75;
             font-style: italic;
         }
+        .disc-table-wrap {
+            overflow-x: auto;
+        }
+        .disc-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 12px;
+        }
+        .disc-table th {
+            background: #1e1e1e;
+            color: var(--text-secondary);
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.4px;
+            padding: 10px 14px;
+            border-bottom: 1px solid var(--border-color);
+            text-align: left;
+            white-space: nowrap;
+        }
+        .disc-table td {
+            padding: 9px 14px;
+            border-bottom: 1px solid var(--border-color);
+            color: var(--text-primary);
+            vertical-align: middle;
+        }
+        .disc-table tr:hover td { background: rgba(58,142,186,0.05); }
+        .disc-status { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+        .disc-status.online  { background: var(--success-color); box-shadow: 0 0 4px var(--success-color); }
+        .disc-status.offline { background: #555; }
+
+        /* ── Responsive breakpoint ─────────────────────────────────────── */
+        .disc-nav-overlay {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            width: 200px;
+            max-height: 520px;
+            background: #2c2c2c; /* Panel Gray */
+            border: 1px solid #444;
+            border-radius: 4px;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            z-index: 2000;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+        }
+        .disc-nav-header {
+            padding: 12px 15px;
+            background: #252525;
+            font-size: 10px;
+            font-weight: 800;
+            color: #888;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            border-bottom: 2px solid #3a8eba; /* Accent Blue */
+        }
+        .disc-nav-list {
+            overflow-y: auto;
+            flex: 1;
+            background: #2c2c2c;
+        }
+        .disc-nav-item {
+            padding: 11px 15px;
+            font-size: 11px;
+            color: #ccc;
+            cursor: pointer;
+            border-bottom: 1px solid #333;
+            transition: all 0.15s ease;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .disc-nav-item:hover {
+            background: #353535;
+            color: #fff;
+            padding-left: 20px;
+            border-left: 3px solid #3a8eba;
+        }
+        .disc-nav-item.offline { 
+            color: #555; 
+            font-style: italic;
+        }
+        .disc-nav-item .dot {
+            width: 7px; height: 7px; border-radius: 50%; 
+            background: #2ecc71; /* Success Green */
+            flex-shrink: 0;
+            box-shadow: 0 0 5px rgba(46, 204, 113, 0.5);
+        }
+        .disc-nav-item.offline .dot {
+            background: #e74c3c; /* Danger Red */
+            box-shadow: 0 0 5px rgba(231, 76, 60, 0.5);
+        }
+        .disc-nav-list::-webkit-scrollbar { width: 5px; }
+        .disc-nav-list::-webkit-scrollbar-track { background: #2c2c2c; }
+        .disc-nav-list::-webkit-scrollbar-thumb { background: #444; border-radius: 10px; }
+        .disc-nav-list::-webkit-scrollbar-thumb:hover { background: #3a8eba; }
     </style>
 </head>
 
@@ -1117,6 +1216,7 @@
             <div class="nav-item" onclick="showSection('network')">Network Settings</div>
             <div class="nav-item" onclick="showSection('communication')">Communication Settings</div>
             <div class="nav-item" onclick="showSection('application')">Application Settings</div>
+            <div class="nav-item" onclick="showSection('discovery')">Discovery Devices</div>
             <div class="nav-item" onclick="showSection('device')">Device Settings</div>
             <div class="nav-item" onclick="logout()">Logout</div>
         </div>
@@ -2263,6 +2363,53 @@
                 </div>
             </div>
         </div>
+        <div id="discovery" class="section">
+            <div class="panel" style="padding:0;overflow:hidden;">
+                <div class="panel-header" style="padding:16px 25px 14px;margin-bottom:0;">Discovery Devices
+                    <span style="display:flex;gap:6px;align-items:center;margin-left:auto;">
+                        <button id="disc_view_btn" onclick="_discShowGraph()" class="btn btn-secondary" style="padding:3px 10px;font-size:11px;">◉ Graph</button>
+                        <button onclick="_toggleDiscoveryElements(); _discMode='table'; _toggleDiscoveryElements(); _discStop();" class="btn btn-secondary" style="padding:3px 10px;font-size:11px;">⊞ Table</button>
+                        <button id="disc_rescan_btn" onclick="_discRescan()" class="btn btn-secondary" style="padding:3px 10px;font-size:11px;">⟳ Rescan</button>
+                    </span>
+                </div>
+                <!-- Discovery View Container (Shared Overlay) -->
+                <div id="disc_view_container" style="position:relative;">
+                    <!-- Navigation Overlay (Shared) -->
+                    <div id="disc_nav_overlay" class="disc-nav-overlay">
+                        <div class="disc-nav-header">DEVICES</div>
+                        <div id="disc_nav_list" class="disc-nav-list"></div>
+                    </div>
+
+                    <!-- Graph view -->
+                    <div id="disc_graph_view">
+                        <canvas id="disc_canvas" style="display:block;width:100%;height:600px;cursor:crosshair;touch-action:none;" onclick="_discClick(event)"></canvas>
+                    </div>
+                </div>
+
+                <!-- Table view -->
+                <div id="disc_table_view" style="display:none;">
+                    <div class="disc-table-wrap">
+                        <table class="disc-table">
+                            <thead>
+                                <tr>
+                                    <th>Status</th>
+                                    <th>Name</th>
+                                    <th>IP Address</th>
+                                    <th>MAC</th>
+                                    <th>FW</th>
+                                    <th>Last Seen</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody id="disc_tbody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <div id="disc_hint" style="padding:6px 4px;font-size:11px;color:var(--text-secondary);font-family:monospace;">
+                Scroll/pinch to zoom · Drag to pan · Tap a device to open its page
+            </div>
+</div>
         <div id="device" class="section">
             <div class="panel">
                 <div class="panel-header">

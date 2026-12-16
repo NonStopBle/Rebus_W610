@@ -29,9 +29,9 @@ ${CROSS}gcc $FFLAGS -Wl,--gc-sections -Wl,--build-id=none -Wl,-e,sae_send -T ../
     ../src/entry.S ../src/join.c ../src/init.c ../src/beat.c ../src/mem.c $S/sae.c $S/sha256.c $U/uECC.c -lgcc -o flash.elf
 ${CROSS}objcopy -O binary -j .text flash.elf flash.bin
 
-echo "== Modbus block (8192 bytes just before the flash code)"
+echo "== Modbus block (12288 bytes just before the flash code)"
 ${CROSS}gcc $CFLAGS -ffunction-sections -fno-builtin -I../src -Wl,--build-id=none -Wl,-e,modbus_run -T ../src/modbus.ld \
-    ../src/modbus_entry.S ../src/modbus.c ../src/uipage.c -lgcc -o modbus.elf
+    ../src/modbus_entry.S ../src/modbus.c ../src/uipage.c ../src/disc.c -lgcc -o modbus.elf
 ${CROSS}objcopy -O binary -j .text modbus.elf modbus.bin
 
 echo "== RAM code (poll thread and hook stubs)"

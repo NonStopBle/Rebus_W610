@@ -213,7 +213,7 @@ function jobsSet(text, on) { return S('app_config.html', ' Application Setting',
 // ---- device ----
 function infoGet() {
   return Promise.all([R('sta_config.html'), R('ephy_config.html'), valsGet().catch(function () { return {}; })]).then(function (a) {
-    return ok({ device_name: V(a[0], 'HN'), fw_version: window.UIVER || '', hw_version: V(a[0], 'hd_ver'), mac: a[2].mac || '', heap: 0 });
+    return ok({ device_name: V(a[0], 'HN'), fw_version: a[2].fw || '', hw_version: V(a[0], 'hd_ver'), mac: a[2].mac || '', heap: 0 });
   });
 }
 function infoSet(b) { return S('sta_config.html', 'LAN', { HN: b.device_name }).then(function (r) { return r ? ok({ effect: 'restart' }) : bad('save'); }); }
@@ -283,6 +283,13 @@ async function saveModbus() {
 }
 
 // ---- Wi-Fi scan: GET site_survey.html; the handler scans and prints one table row per network ----
+// The stock survey prints an SSID with non-ASCII bytes as 0x<hex> (and cuts it at 14 bytes, maybe inside a character): show it as UTF-8 text
+function ssidText(s) {
+  if (!/^0x([0-9a-f]{2})+$/i.test(s)) return s;
+  var b = new Uint8Array(s.length / 2 - 1);
+  for (var i = 0; i < b.length; i++) b[i] = parseInt(s.substr(2 + 2 * i, 2), 16);
+  return new TextDecoder().decode(b).replace(/\uFFFD+$/, '');
+}
 function scanParse(t) {
   var rows = t.split(/<tr>/i).slice(1), out = [];
   rows.forEach(function (r) {
@@ -291,7 +298,7 @@ function scanParse(t) {
     var tx = c.map(function (x) { return x.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, '').trim(); }), au = a[5] == 'OPEN' ? 0 : 3;
     var mac = (a[1].length == 12 ? a[1].replace(/(..)(?!$)/g, '$1:') : a[1]).toLowerCase();    // the click handler has the MAC without colons; the table cell has them
     if (!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(mac)) return;           // the survey also lists a dummy row whose BSSID is the word BSSID
-    out.push({ ssid: v ? v[1] : tx[1], bssid: mac, rssi: Math.round((parseInt(tx[3]) || 0) / 2 - 100), ch: +a[3], auth: au, sec: ({ OPEN: 'OPEN', SHARED: 'WPA_PSK', WPAPSK: 'WPA_PSK', WPA2PSK: 'WPA2_PSK', WPA3SAE: 'WPA3_SAE', WPA3MIX: 'WPA3_WPA2_MIXED' })[a[5]] || 'WPA2_PSK' });
+    out.push({ ssid: ssidText(v ? v[1] : tx[1]), bssid: mac, rssi: Math.round((parseInt(tx[3]) || 0) / 2 - 100), ch: +a[3], auth: au, sec: ({ OPEN: 'OPEN', SHARED: 'WPA_PSK', WPAPSK: 'WPA_PSK', WPA2PSK: 'WPA2_PSK', WPA3SAE: 'WPA3_SAE', WPA3MIX: 'WPA3_WPA2_MIXED' })[a[5]] || 'WPA2_PSK' });
   });
   return out;
 }
@@ -303,7 +310,15 @@ function scanWifi(source) {
 function doScan() {
   var lb = document.getElementById('wifiListBody');
   if (lb) lb.innerHTML = '<div style="padding:20px;text-align:center;color:#888;">Scanning…</div>';
-  return G('site_survey.html').then(function (t) { _wsScanNets = scanParse(t); }, function () { _wsScanNets = []; })
+  // The survey answers while the radio is still scanning: the first read has few networks and 0% for most. Read twice, 3 s apart, keep the best signal per BSSID.
+  var pass = function () { return G('site_survey.html').then(scanParse, function () { return []; }); };
+  return pass().then(function (a) {
+    return new Promise(function (ok) { setTimeout(ok, 3000); }).then(pass).then(function (b) {
+      var best = {};
+      a.concat(b).forEach(function (n) { if (!best[n.bssid] || n.rssi > best[n.bssid].rssi || (n.ssid && !best[n.bssid].ssid)) best[n.bssid] = n; });
+      _wsScanNets = Object.keys(best).map(function (k) { return best[k]; });
+    });
+  })
     .then(function () { document.querySelectorAll('.scan-btn').forEach(function (b) { b.innerText = 'SCAN'; b.disabled = false; }); renderWifiList(); });
 }
 function refreshWifiList() { doScan(); }
@@ -312,11 +327,16 @@ function updateMqttDeviceDropdowns() { }
 // ---- engine values and Power Meter reset: /EN/vals.html (handler in the flash code, reads the engine's RAM; see src/uipage.c) ----
 // lines: E (engine not running) | R,seq,unit,result | J,id,unit,type,ok,hex (value bytes little-endian; id = job index + 1)
 function valsParse(t) {
-  var o = { run: true, jobs: [], r: null };
+  var o = { run: true, jobs: [], r: null, peers: [] };
   t.split('\n').forEach(function (l) {
     var x = l.split(',');
     if (l == 'E') o.run = false;
     else if (x[0] == 'M') o.mac = x[1].replace(/(..)(?!$)/g, '$1:').toUpperCase();
+    else if (x[0] == 'V') o.fw = x[1];
+    else if (x[0] == 'D') {                      // a Discovery peer: age, then name|mac|fw|lat|lon|port|ip (the peer's beacon)
+      var f = x.slice(2).join(',').split('|');
+      if (f.length > 6) o.peers.push({ age: +x[1], name: f[0], mac: (f[1] || '').replace(/(..)(?!$)/g, '$1:').toUpperCase(), fw: f[2], lat: +f[3] || 0, lon: +f[4] || 0, port: +f[5] || 80, ip: f[6] });
+    }
     else if (x[0] == 'R') o.r = { seq: +x[1], unit: +x[2], res: +x[3] };
     else if (x[0] == 'J' && x.length > 5) o.jobs.push({ id: +x[1], unit: +x[2], type: +x[3], ok: x[4] == '1', hex: x[5] });
   });

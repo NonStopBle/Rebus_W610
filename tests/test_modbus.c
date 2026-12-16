@@ -40,10 +40,12 @@ static void uart_write(u32 h, const u8 *p, int n)
 }
 static const char *ip_cfg = "1.0.1.1";
 static const char *jobs_cfg = "100 1,3,0,1,5,1;1,3,2,2,9,10;2,4,10,4,3,5;L2,3;1,1,3,1,4,10";
-static void cfg_get(const char *k, char *v) { if (!strcmp(k, "SYS_RM_PORT")) strcpy(v, rm_val); else if (!strcmp(k, "SYS_RM_IP")) strcpy(v, ip_cfg); else { assert(!strcmp(k, "M2M_MODPOLLT")); strcpy(v, jobs_cfg); } }
+static void cfg_get(const char *k, char *v) { if (!strcmp(k, "SYS_RM_PORT")) strcpy(v, rm_val); else if (!strcmp(k, "SYS_RM_IP")) strcpy(v, ip_cfg); else if (!strcmp(k, "M2M_NET2_PORT")) strcpy(v, "0"); else { assert(!strcmp(k, "M2M_MODPOLLT")); strcpy(v, jobs_cfg); } }
 static u32 fw_time(u32 *x) { return 1700000000; }
 static void *fw_malloc(u32 n) { return mmap(0, (n + 15) & ~15u, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0); }   /* below 4 GB: the engine keeps pointers in 32-bit words */
 static void to_net(const u8 *p, int n) { if (nsent < 4) { memcpy(sent[nsent], p, n); sentlen[nsent] = n; } nsent++; }
+static int fw_strcmp(const char *a, const char *b) { return strcmp(a, b); }
+#define disc_beacon(g) ((void)(g))
 #include "modbus.c"
 static u32 start_ticks = 1;
 static void run(u32 n) { nwrite = reads = maxspan = 0; ticks = 0; limit = n; nreq = nsent = 0; memset(rxb, 0, sizeof rxb); memset(&ram, 0, sizeof ram); if (!setjmp(out)) modbus_run(start_ticks); }

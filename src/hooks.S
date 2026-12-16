@@ -241,6 +241,15 @@ stub_rx:
     jr    $t9
     nop
 
+/* Replaces the "jal recv" of the Socket B thread (0x80028c38; its delay slot sets a2 = 4096): a jump to disc_recv in the Modbus block
+ * (word 3 there), which returns to the thread. */
+.globl stub_disc
+stub_disc:
+    lui   $t9, 0x9c11
+    ori   $t9, $t9, 0x580c
+    jr    $t9
+    nop
+
 .section .rxbuf,"aw"
 .globl rxb
 rxb:

@@ -45,6 +45,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const row = (n, m, ch, au) => `<tr> <td><input type=radio name=selectedSSID  value="${n}" onClick="selectedSSIDChange(this.value,'${m}','Infrastructure',${ch},'AES','${au}')"></td> <td>${n}</td> <td>a2:56:2c:8e:9a:91</td> <td>100</td> <td>${ch}</td> <td>AES</td> <td>${au}</td> <td>In</td></tr>`;
     const nets = w.scanParse('<table>' + row('USR_HAHA', 'a2562c8e9a91', 1, 'WPA3SAE') + row('Dummy', 'BSSID', 0, 'WPA2PSK') + row('Lab', '0eb9b24d116d', 6, 'WPA2PSK') + '</table>');
     assert.strictEqual(nets.length, 2); assert.strictEqual(nets[0].bssid, 'a2:56:2c:8e:9a:91'); assert.strictEqual(nets[1].bssid, '0e:b9:b2:4d:11:6d');
+    w.TextDecoder = TextDecoder;   // jsdom has none; browsers do
+    assert.strictEqual(w.ssidText('0x6950686F6E6520E0B882E0B8ADE0'), 'iPhone \u0e02\u0e2d', 'hex SSID of the stock survey shown as text');
+    assert.strictEqual(w.ssidText('SNC_IoT'), 'SNC_IoT');
     console.log('ui_extras OK');
   } catch (e) { console.error(e); process.exitCode = 1; } finally { fb.kill(); }
 })();

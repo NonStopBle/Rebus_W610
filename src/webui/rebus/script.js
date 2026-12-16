@@ -1261,6 +1261,7 @@ function showSection(sectionId) {
         toggleDHCP();
         togglePassword();
     }
+    if (sectionId === 'discovery') _discStart(); else _discStop();
 }
 
 // ============================================================

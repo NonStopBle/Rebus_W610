@@ -75,7 +75,7 @@ const out = process.argv[2] || path.join(__dirname, '../../../build/usr_ui.html'
   rep('loadNetConfig(),', 'loadNetConfig(), loadEth(),');
   rep('readonly style="color:var(--accent-color);"', 'style="color:var(--accent-color);"');
   const ver = process.env.UIVER || 'USR-W610 UI';
-  js += '\nwindow.UIVER=' + JSON.stringify(ver) + ';\n' + fs.readFileSync(W + '/w610.js', 'utf8') + '\n' + fs.readFileSync(W + '/nodered.js', 'utf8') + '\n' + fs.readFileSync(W + '/extras.js', 'utf8');
+  js += '\nwindow.UIVER=' + JSON.stringify(ver) + ';\n' + fs.readFileSync(W + '/w610.js', 'utf8') + '\n' + fs.readFileSync(W + '/nodered.js', 'utf8') + '\n' + fs.readFileSync(W + '/extras.js', 'utf8') + '\n' + fs.readFileSync(W + '/disc.js', 'utf8');
 
   // ---------- one file ----------
   // drop CSS rules whose classes / ids appear nowhere in the page or the script (the raw page is kept in scarce flash)

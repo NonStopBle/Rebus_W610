@@ -26,8 +26,8 @@ http.createServer((q, r) => {
     if (u == '/_log') return r.end(log.join('\n'));
     if (u == '/_engine') { engine = b != 'off' && q.url.indexOf('off') < 0; return r.end('ok'); }
     if (u == '/EN/vals.html') {        // like vals_page in src/uipage.c: E | R,seq,unit,res | J,id,unit,type,ok,hex (every read job: value = its id as little-endian bytes)
-      if (!engine) return r.end('M,9ca525d480d1\nE\n');
-      let o = 'M,9ca525d480d1\n' + (pm ? 'R,' + (pm >> 16 & 255) + ',' + (pm >> 8 & 255) + ',' + (pm & 255) + '\n' : '');
+      if (!engine) return r.end('M,9ca525d480d1\nV,7.03T.07\nE\n');
+      let o = 'M,9ca525d480d1\nV,7.03T.07\nD,3,USR-W610_80AA|9ca525d48099|7.03T.07|0|0|80|192.168.2.55\n' + (pm ? 'R,' + (pm >> 16 & 255) + ',' + (pm >> 8 & 255) + ',' + (pm & 255) + '\n' : '');
       const SZ = [1, 2, 4, 8, 1, 2, 4, 8, 2, 4, 8], txt = (S.ModbusPoll_Time.v.split(' ')[1] || '').split(';').filter(x => x), jobs = [];
       // the engine's loader (src/modbus.c load + src/jobs.h job_copy_dev): plain jobs, L<job>,<slave> and G<first>,<count>,<every>,<slave>...
       txt.forEach(j => {

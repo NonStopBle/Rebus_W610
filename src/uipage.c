@@ -46,10 +46,14 @@ void ui_page(void *ctx, const u8 *src)
 }
 /* Page handler of /EN/vals.html: the engine state as text lines, read from the words the engine keeps at the serial ring (RXB).
  *   M,<12 hex>                 the Wi-Fi client MAC: the base address in the factory flash area (offset 4) + 1 (seen on the air: ...80:D1; the LAN port is ...80:D2)
+ *   V,<version>                the firmware version, 7.03T.<build> as the stock pages show it
+ *   D,<age s>,<name|mac|fw|lat|lon|port|ip>   one per Discovery peer heard in the last 60 s (disc.c)
  *   E                          the engine is not running (no job saved, or polling off)
  *   R,<seq>,<unit>,<result>    last Power Meter reset: result 0 = running, 1 = done, 2 = no reply, 3 = refused, 4 = write not confirmed
  *   J,<id>,<unit>,<type>,<ok>,<hex>   one per read job: id = job index + 1 (the register id in the packet), the value as bytes in
  *                              little-endian order (the packet bytes), ok = 1 once a read worked */
+u8 *fw_ver(u8 *);
+u8 *mac_hex(u8 *);
 static u8 *num(u8 *p, u32 v)
 {
     u8 t[10]; int n = 0;
@@ -63,12 +67,21 @@ void vals_page(void *ctx, const u8 *unused)
     const struct mjob *t = g ? (const struct mjob *)g->jobs : 0;
     u32 r = RXB[3];
     u32 *lk = lock_take();
-    u8 *b = g ? ((struct gw *)g)->vbuf : fw_alloc(JOBS_MAX * 36 + 48), *p = b;
+    u8 *b = g ? ((struct gw *)g)->vbuf : fw_alloc(VBUF_SZ), *p = b;
     if (!b) { lock_free(lk); return; }
-    const volatile u8 *mac = (const volatile u8 *)0xbc040004;
     *p++ = 'M'; *p++ = ',';
-    for (int k = 0; k < 6; k++) { u8 c = mac[k] + (k == 5); *p++ = "0123456789abcdef"[c >> 4]; *p++ = "0123456789abcdef"[c & 15]; }
+    p = mac_hex(p);
     *p++ = '\n';
+    *p++ = 'V'; *p++ = ',';                       /* the firmware version the stock pages show: label "7.03T" + "." + build, strings of the stock data */
+    p = fw_ver(p);
+    *p++ = '\n';
+    for (int i = 0; g && i < PEERS; i++) {          /* Discovery peers seen in the last 60 s */
+        const struct peer *q = &g->peer[i]; u32 age = fw_time(0) + 1 - q->t;
+        if (!q->t || age > 60) continue;
+        *p++ = 'D'; *p++ = ','; p = num(p, age); *p++ = ',';
+        for (u32 k = 13; k < q->n; k++) *p++ = q->s[k];
+        *p++ = '\n';
+    }
     if (!t) *p++ = 'E', *p++ = '\n';
     if (r) {
         *p++ = 'R'; *p++ = ','; p = num(p, r >> 16 & 255); *p++ = ','; p = num(p, r >> 8 & 255); *p++ = ','; p = num(p, r & 255); *p++ = '\n';

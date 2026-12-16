@@ -1,4 +1,4 @@
-/* Modbus engine, a second block of flash code at 0x9c116800 (the 8192 bytes before the SAE block).
+/* Modbus engine, a second block of flash code at 0x9c115800 (the 12288 bytes before the SAE block).
  * Entered once from the poll thread with the poll interval in 10 ms ticks; never returns.
  * Polls the job table over the data UART, checks and stores the replies, and sends a USR packet to the
  * network when every job has a new value. */
@@ -109,10 +109,14 @@ static int pm_allowed(void)
     for (; *p && dots < 3; p++) if (*p == '.') dots++;
     return dots == 3 && rm_num(p) == 1;
 }
+#ifndef disc_beacon
+void disc_beacon(struct gw *);
+#endif
 static void pm_check(u32 *last, u8 *rx, u8 *rq, u32 *rd)
 {
     char c[16]; c[0] = 0; cfg_get("SYS_RM_PORT", c);
     u32 v = rm_num(c), base = (v >> 8) << 16 | (v & 255) << 8;
+    disc_beacon((struct gw *)(unsigned long)RXB[2]);   /* Discovery: our own datagram once a second */
     if (!v || v == *last) return;
     *last = v;                                      /* every request has a new sequence; a value present at the start is ignored */
     if (!pm_allowed()) { RXB[3] = base | 5; return; }
@@ -187,6 +191,8 @@ void modbus_run(u32 ticks)
     u32 last = 0, chk = 0;
     char *cfg = fw_malloc(CFGMAX);                  /* the job text can be longer than the 85 bytes of the short settings */
     if (!cfg) for (;;) thread_delay(1000, 0);
+    cfg[0] = 0;
+    cfg_get("M2M_NET2_PORT", cfg); g->disc = !fw_strcmp(cfg, "5501");   /* Socket B on 5501 = Discovery (read at the start) */
     cfg[0] = 0;
     cfg_get("SYS_RM_PORT", cfg); last = rm_num(cfg);   /* Power Meter reset trigger: remember the value so a reboot does not repeat it */
     if (!ticks) {                                   /* Modbus polling is off: the serial data is a transparent bridge; only the Power Meter request is served */
