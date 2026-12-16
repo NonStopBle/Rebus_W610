@@ -211,7 +211,7 @@ void modbus_run(u32 ticks)
     zero(g, sizeof(struct gw));
     g->jobs = (u32)(unsigned long)t;
     RXB[2] = (u32)(unsigned long)g;                 /* the page handler vals_page (uipage.c) reads the job table through this, gw_write the bridge state */
-    u32 last = 0, chk = 0, dlast = 0; int dbg = 0;
+    u32 last = 0, chk = 0, dlast = 0; int dbg = 0, linked = 0, seen = 0;
     char *cfg = fw_malloc(CFGMAX);                  /* the job text can be longer than the 85 bytes of the short settings */
     if (!cfg) for (;;) thread_delay(1000, 0);
     cfg[0] = 0;
@@ -259,7 +259,10 @@ void modbus_run(u32 ticks)
             dlast = RAM->wr;
             send(rq, mb_request(rq, 0, 3, RAM->log[(dlast - 1) & 7], 1, 0));
         }
-        if (TX_BLOCKED == 1) continue;
+        /* Polling does not wait for a network connection (the stock "no link" state 1 used to stop it, so nothing went out on TX).
+         * When a connection comes up (state 2) the newest values go out at once instead of waiting for the next full round. */
+        if (TX_BLOCKED == 2 && !linked) { linked = 1; if (seen) to_net(pk, job_pack(t, flip ^= 1, fw_time(0), pk, -1)); }
+        else if (TX_BLOCKED != 2) linked = 0;
         int i = job_next(t, now);
         if (i < 0) continue;
         u16 idx[GROUP_MAX], start, count;
@@ -279,7 +282,7 @@ void modbus_run(u32 ticks)
         for (int m = 0; m < n; m++) {
             int k = idx[m];
             if (e == E_OK) job_store(t, k, start, d, dn); else t[k].ok = 0;
-            if (e == E_OK) got[k >> 5] |= 1u << (k & 31);
+            if (e == E_OK) { got[k >> 5] |= 1u << (k & 31); seen = 1; }
             if (e == E_OK && t[k].live) to_net(pk, job_pack(t, flip ^= 1, fw_time(0), pk, k));   /* live job: its own packet */
         }
         /* a packet when every job has a new value since the last one */

@@ -1,0 +1,7 @@
+from 192.168.2.100 values 72 flip 1 first [(13, 1, 'uint64', 1797400750296650), (13, 2, 'float32', 13.010000228881836), (13, 3, 'float32', 13.020000457763672)]
+from 192.168.2.100 values 72 flip 0 first [(13, 1, 'uint64', 1797400751726639), (13, 2, 'float32', 13.01099967956543), (13, 3, 'float32', 13.020999908447266)]
+from 192.168.2.100 values 72 flip 1 first [(13, 1, 'uint64', 1797400753157155), (13, 2, 'float32', 13.012999534606934), (13, 3, 'float32', 13.02299976348877)]
+packets ok 20 bad 0
+latency oldest value: min 779.2  mean 878.4  median 779.8  p95 1612.1  max 1612.1 ms
+latency newest value: min 55.7  mean 154.6  median 59.6  p95 892.3  max 892.3 ms
+gap between packets: min 1429.8  mean 1547.6  median 1430.2  p95 2262.6  max 2262.6 ms

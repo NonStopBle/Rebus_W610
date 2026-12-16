@@ -1,0 +1,26 @@
+slaves [13, 14, 15, 16, 17, 18, 20, 21] jobs 72 /dev/ttyUSB0 57600
+12:57:42 answered 27/s skipped bytes 0
+12:57:47 answered 24/s skipped bytes 0
+12:57:52 answered 32/s skipped bytes 0
+12:57:57 answered 31/s skipped bytes 0
+12:58:02 answered 30/s skipped bytes 0
+12:58:07 answered 27/s skipped bytes 0
+12:58:12 answered 31/s skipped bytes 5
+12:58:17 answered 31/s skipped bytes 0
+12:58:22 answered 27/s skipped bytes 0
+12:58:27 answered 29/s skipped bytes 4
+12:58:32 answered 31/s skipped bytes 8
+12:58:38 answered 32/s skipped bytes 6
+12:58:43 answered 31/s skipped bytes 8
+12:58:48 answered 26/s skipped bytes 6
+12:58:53 answered 32/s skipped bytes 8
+12:58:58 answered 31/s skipped bytes 4
+12:59:03 answered 30/s skipped bytes 0
+12:59:08 answered 25/s skipped bytes 0
+12:59:13 answered 31/s skipped bytes 4
+12:59:18 answered 31/s skipped bytes 6
+12:59:23 answered 28/s skipped bytes 10
+12:59:28 answered 25/s skipped bytes 8
+12:59:33 answered 32/s skipped bytes 6
+12:59:38 answered 31/s skipped bytes 6
+12:59:43 answered 28/s skipped bytes 4

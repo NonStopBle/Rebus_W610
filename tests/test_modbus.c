@@ -103,8 +103,10 @@ int main(void)
     /* corrupted replies are rejected */
     silent_slave = 99; corrupt = 1; run(300); assert(nsent == 0 && nreq > 4);
     corrupt = 0;
-    /* network down: nothing is polled */
-    tx_blocked = 1; run(100); assert(nreq == 0); tx_blocked = 0;
+    /* no connection (stock state 1): polling goes on; a connection coming up (state 2) sends the newest values at once */
+    jobs_cfg = "100 1,3,0,1,5,1"; tx_blocked = 1; run(100); assert(nreq > 0); nsent = 0;
+    tx_blocked = 2; run(3); assert(nsent >= 1); tx_blocked = 0;
+    jobs_cfg = "100 1,3,0,1,5,1;1,3,2,2,9,10;2,4,10,4,3,5;L2,3;1,1,3,1,4,10";
     /* write jobs: function 6 value, 16 two registers, 15 coils, 5 on; interval 0 = once; none of them is in the packet */
     jobs_cfg = "100 1,6,5,1,5,0,1234;1,16,8,2,5,0,305419896;1,15,0,10,5,0,517;1,5,3,1,5,0,1;1,3,0,1,5,1";
     run(200); assert(nwrite == 4 && reads > 3 && nsent >= 1);
