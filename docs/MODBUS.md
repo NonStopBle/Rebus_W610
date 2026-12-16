@@ -32,6 +32,8 @@ Modbus polling and the heartbeat are on, Modbus polling runs (one thread; the he
 Time" (stock setting M2M_MODPOLLT, nothing else uses it) as `<ms> <jobs>`:
 
 `slave,func,addr,count,type[,every];...`, `L<job>,<slave>[,every]` and `G<first>,<count>,<every>,<slave>[,<slave>...]`
+* compact form (2026-12-16): an empty slave, function, count or type repeats the job before, so `13,3,3203,4,7;,,3059,2,9;,,3083` is three jobs of slave 13. Old texts have no empty fields there and read as before. Tested on the board. This is what lets a whole original Rebus file fit the 255 characters (194 for the 8-device file `rebus_config_..._building_j_e.json`).
+* import/export: Modbus panel `Jobs Config` IMPORT/EXPORT and Device page `Device Configuration` FETCH/IMPORT/EXPORT/COPY/APPLY (src/webui/w610.js). Reads own files and original Rebus files (BATCH jobs with `sub`, `linkedTo` followers -> G tokens, XOR-hex passwords); job and register names, logger, MQTT maps, LoRa, RTC and mesh are not stored on this board and are skipped. Test: tools/test/ui_io.js.
 
 * the panel: one card per slave with a table of jobs (function, address, quantity, type, every); "Copy" on a card makes a new slave
   whose jobs are `L` links to the jobs of that card ("Copy Registers From"); the line under the table shows the saved text and its length
@@ -95,3 +97,8 @@ Space made for this:
 
 Tests: `./build.sh test` (writes, SINGLE, Transparent, Live added to `test_modbus`, `test_jobs`); the panel script was run in Chrome with a stub of the
 settings functions (14 checks: round trip of the saved text, write rows, Once, flags, Copy, value check, mode save).
+
+## Debug COM and the serial TX LED (2026-12-16)
+
+* Debug COM = flag `d` in the job text header, switch "Debug COM" in Low Level Communication Configuration (saved by `dtmSave`, `src/webui/extras.js`). On: each new status code of the SAE ring goes out between two poll exchanges as a broadcast read (slave 0, register = code).
+* The TX LED blinked with polling and Debug COM off: other devices broadcast `AEI_DISC|...` to UDP 5501 about once a second; `disc_recv` only swallowed `AEI_DISC_USR|`, so the stock Socket B thread wrote the rest to the serial port. Fixed in `src/disc.c`: every `AEI_DISC...` datagram is swallowed while Discovery is on. Not yet confirmed on the board (LED check).

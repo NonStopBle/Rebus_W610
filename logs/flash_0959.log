@@ -1,0 +1,29 @@
+09:59:54 reboot sent
+10:00:00 web down
+10:00:05 web up
+10:00:08 saved WPA2PSK
+10:00:08 reboot sent
+10:00:15 web down
+10:00:20 web up
+10:00:20 reboot sent
+10:00:26 web down
+10:00:31 web up
+10:00:49 upload sent, reply 1024 bytes
+10:00:55 web down
+10:01:00 web up
+up after 2 min
+10:03:00 reboot sent
+10:03:06 web down
+10:03:14 web up
+10:03:14 do_cmd reply bytes 1123
+10:03:17 visible settings changed: []
+10:03:17 reboot sent
+10:03:23 web down
+10:03:28 web up
+10:03:28 reboot sent
+10:03:34 web down
+10:03:41 web up
+10:03:45 saved WPA3SAE
+10:03:45 reboot sent
+10:03:51 web down
+10:03:56 web up

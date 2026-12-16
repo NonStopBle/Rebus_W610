@@ -569,6 +569,16 @@ async function loadNetConfig() {
     const chVal = String(d.ap_channel || 6);
     ['q_ap_channel','n_ap_channel'].forEach(id => setVal(id, chVal));
 
+    // Live address: what the Wi-Fi client really has now (the DHCP lease), read by the board from its network stack; never the stored static value
+    const curIp = d.cur_ip || '';
+    const stTxt = curIp ? 'Connected  ' + curIp + (d.sta_dhcp ? '  (DHCP)' : '  (static)') : 'Not connected (no IP address)';
+    ['q_sta_status','n_sta_status'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) { el.value = stTxt; el.style.color = curIp ? 'var(--success-color)' : 'var(--danger-color)'; }
+    });
+    const dw = document.getElementById('d-wifi');
+    if (dw) { dw.innerText = curIp ? 'Connected  ' + curIp : 'Not connected'; dw.style.color = curIp ? 'var(--success-color)' : 'var(--danger-color)'; }
+
     updateNetworkModeUI();
     toggleDHCP();
     togglePassword();
@@ -652,7 +662,7 @@ async function loadAppConfig() {
     const d = res.data;
     const modeMap = {0:'TRANSPARENT',1:'MODBUS_RTU_TCP',2:'APPLICATION'};
     setVal('a_proto',  modeMap[d.app_mode] || 'TRANSPARENT');
-    setVal('a_polling', d.polling ? 'YES' : 'NO');
+    setVal('a_polling', d.polling ? 'YES' : 'NO'); hbNotice();
     const sendMap  = {0:'AGGREGATED',1:'TRANSPARENT'};
     setVal('a_package', sendMap[d.send_method] || 'AGGREGATED');
     setVal('a_interval', d.interval || 1000); setVal('a_same', d.same_interval === 0 ? 'NO' : 'YES');
@@ -801,14 +811,32 @@ function showEffectBadgeForStatus(statusId, effectType) {
 
 // A saved change stays "restart required" after a page reload, until the board is restarted from this page
 // (the Rebus firmware sends this as a status flag; the stock W610 has no such flag, so the browser keeps it).
-function setRestartPending(on) {
-    try { on ? localStorage.setItem('usr_restart_pending', '1') : localStorage.removeItem('usr_restart_pending'); } catch (e) {}
+function setRestartPending(on, keep) {
+    try { if (!on) localStorage.removeItem('usr_restart_pending'); } catch (e) {}
+    if (on && !keep) rememberUptime();
     document.querySelectorAll('.effect-badge').forEach(el => {
         if (on) { el.className = 'effect-badge badge-restart show'; el.textContent = EFFECT_TYPE.restart.label; }
         else el.classList.remove('show');
     });
 }
-document.addEventListener('DOMContentLoaded', () => { try { if (localStorage.getItem('usr_restart_pending')) setRestartPending(true); } catch (e) {} });
+// The board's uptime (U line of vals.html) is kept with the flag. A power cycle or a reset button restarts the uptime, so the
+// page sees "the board restarted since the save" and drops the flag, however the board was restarted.
+function boardUp() { return fetch('/EN/vals.html', { cache: 'no-store' }).then(r => r.text()).then(t => { const m = /^U,(\d+)/m.exec(t); return m ? +m[1] : null; }).catch(() => null); }
+function rememberUptime() {
+    boardUp().then(up => { try { localStorage.setItem('usr_restart_pending', JSON.stringify({ up: up, t: Date.now() })); } catch (e) {} });
+}
+function checkRestarted() {
+    let v; try { v = localStorage.getItem('usr_restart_pending'); } catch (e) { return; }
+    if (!v) return;
+    let o; try { o = JSON.parse(v); } catch (e) { o = null; }
+    if (!o || typeof o.up !== 'number') return;           // no uptime was known at the save: keep the flag until Reboot from this page
+    boardUp().then(up => {
+        if (up === null) return;
+        const el = (Date.now() - o.t) / 1000, du = up - o.up;
+        if (du < 0 || Math.abs(du - el) > 15 + 0.1 * el) setRestartPending(false);   // the uptime did not grow like the clock: restarted
+    });
+}
+document.addEventListener('DOMContentLoaded', () => { try { if (localStorage.getItem('usr_restart_pending')) { setRestartPending(true, true); checkRestarted(); } } catch (e) {} setInterval(checkRestarted, 15000); });
 
 // Legacy helper (used by dual-panel comm_low path)
 function showEffectBadge(badgeKey, effectOverride) {
@@ -1262,6 +1290,7 @@ function showSection(sectionId) {
         togglePassword();
     }
     if (sectionId === 'discovery') _discStart(); else _discStop();
+    if (sectionId === 'communication') _cmStart(); else _cmStop();
 }
 
 // ============================================================
@@ -1414,6 +1443,16 @@ function toggleOutboundFields() {
     show('grp_reg_manner', rt && rt !== 'off' && rt !== 'cloud'); show('grp_reg_cloud_id', rt === 'cloud'); show('grp_reg_cloud_psw', rt === 'cloud'); show('grp_reg_usr', rt === 'usr');
     show('grp_hb_dir', hb); show('grp_hb_data', hb); show('grp_hb_time', hb);
     show('grp_af_time', af); show('grp_af_len', af);
+    hbNotice();
+}
+
+// Modbus Polling wins over the heartbeat (src/init.c): say so on both pages and grey out the heartbeat fields
+function hbNotice() {
+    const g = id => document.getElementById(id), poll = g('a_polling')?.value === 'YES', hb = g('hb_state')?.value === 'on';
+    const a = g('mb_hb_note'), b = g('hb_mb_note');
+    if (a) a.style.display = poll && hb ? 'block' : 'none';
+    if (b) b.style.display = poll ? 'block' : 'none';
+    ['hb_dir', 'hb_data', 'hb_time'].forEach(id => { const e = g(id); if (e) e.style.opacity = poll ? '0.5' : ''; });
 }
 
 function toggleMqttUI() {

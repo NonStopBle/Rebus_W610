@@ -1,8 +1,10 @@
 // Fake W610 web server for the single-page UI: /EN/<page>.html prints addCfg lines (names and ids from src/webui/ids.json),
 // POST /EN/do_cmd.html applies CMD/GO/SETn=<id>=<value>. Serves the built page at "/".
 // usage: node fake_board.js [port] [page.html]    state is printed at GET /_state, requests at /_log
+let cmN = 0;
 const http = require('http'), fs = require('fs'), path = require('path');
 const ids = require('../../src/webui/ids.json');
+let bootAt = Date.now() - 100000, blockedLive = false;
 const port = +process.argv[2] || 8080, pagef = process.argv[3] || path.join(__dirname, '../../build/usr_ui.html');
 const def = {
   ssid_name: 'SAT', ssid_name3: 'SAT', S_SecurityMode: 'WPA3SAE', S_SecurityMode3: 'WPA3SAE', S_EncryptionType: 'AES', S_EncryptionType3: 'AES',
@@ -24,14 +26,18 @@ http.createServer((q, r) => {
     if (u == '/' || u == '/index.htm') { r.setHeader('Content-Type', 'text/html'); return r.end(fs.readFileSync(pagef)); }
     if (u == '/_state') return r.end(JSON.stringify(Object.fromEntries(Object.entries(S).map(([k, v]) => [k, v.v]))));
     if (u == '/_log') return r.end(log.join('\n'));
+    if (u == '/_restart') { bootAt = Date.now() + 1000 * (+q.url.split('=')[1] || 0); return r.end('ok'); }
     if (u == '/_engine') { engine = b != 'off' && q.url.indexOf('off') < 0; return r.end('ok'); }
-    if (u == '/EN/vals.html') {        // like vals_page in src/uipage.c: E | R,seq,unit,res | J,id,unit,type,ok,hex (every read job: value = its id as little-endian bytes)
-      if (!engine) return r.end('M,9ca525d480d1\nV,7.03T.07\nE\n');
-      let o = 'M,9ca525d480d1\nV,7.03T.07\nD,3,USR-W610_80AA|9ca525d48099|7.03T.07|0|0|80|192.168.2.55\n' + (pm ? 'R,' + (pm >> 16 & 255) + ',' + (pm >> 8 & 255) + ',' + (pm & 255) + '\n' : '');
+    if (u == '/EN/vals.html') {
+      const conns = () => { cmN += 1; return 'C,s,9,192.168.2.77,51234,' + 100 * cmN + ',' + 2000 * cmN + ',' + cmN + '\nC,b,12,0,0,50,60,0\n'; };        // like vals_page in src/uipage.c: E | R,seq,unit,res | J,id,unit,type,ok,hex (every read job: value = its id as little-endian bytes)
+      if (!engine) return r.end('M,9ca525d480d1\nI,172.16.3.35\nV,7.03T.07\nE\n');
+      let o = 'M,9ca525d480d1\nI,172.16.3.35\nV,7.03T.07\nU,' + Math.floor((Date.now() - bootAt) / 1000) + '\n' + (blockedLive ? 'P\n' : '') + 'D,3,USR-W610_80AA|9ca525d48099|7.03T.07|0|0|80|192.168.2.55\n' + conns() + (pm ? 'R,' + (pm >> 16 & 255) + ',' + (pm >> 8 & 255) + ',' + (pm & 255) + '\n' : '');
       const SZ = [1, 2, 4, 8, 1, 2, 4, 8, 2, 4, 8], txt = (S.ModbusPoll_Time.v.split(' ')[1] || '').split(';').filter(x => x), jobs = [];
       // the engine's loader (src/modbus.c load + src/jobs.h job_copy_dev): plain jobs, L<job>,<slave> and G<first>,<count>,<every>,<slave>...
+      const pv = [];
       txt.forEach(j => {
         const x = j.split(',');
+        if (!/^[GL]/.test(x[0])) for (const c of [0, 1, 3, 4]) { if (x[c] === undefined || x[c] === '') x[c] = pv[c]; else pv[c] = x[c]; }   // an empty slave, function, count or type repeats the job before
         if (x[0][0] == 'L') { const s0 = jobs[+x[0].slice(1)]; if (s0 && s0.fc <= 4) jobs.push({ slave: +x[1], fc: s0.fc, type: s0.type }); return; }
         if (x[0][0] == 'G') {
           const f = +x[0].slice(1), n = +x[1];

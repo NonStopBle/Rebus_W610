@@ -1083,6 +1083,13 @@
             opacity: 0.75;
             font-style: italic;
         }
+        /* Connection Monitor (High Level Communication Configuration) */
+        .connmon-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+        .connmon-table th { text-align: left; padding: 7px 10px; color: var(--text-secondary); font-weight: 600; border-bottom: 1px solid var(--border-color); white-space: nowrap; }
+        .connmon-table td { padding: 7px 10px; border-bottom: 1px solid var(--border-color); white-space: nowrap; }
+        .connmon-table tbody tr:hover { background-color: #262626; }
+        .connmon-mono { font-family: 'Consolas', 'Menlo', monospace; color: var(--text-secondary); }
+        .connmon-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; box-shadow: 0 0 4px currentColor; }
         .disc-table-wrap {
             overflow-x: auto;
         }
@@ -1248,6 +1255,7 @@
                         <option value="LORAWAN">LoRaWAN</option>
                     </select>
                 </div>
+                <div class="field-desc">Radio interface used for the network. This module has Wi-Fi only.</div>
                 <div class="form-group">
                     <div class="label">Mode :</div>
                     <select id="q_mode" onchange="syncConfig('mode', this.value)">
@@ -1256,6 +1264,7 @@
                         <option value="STA" selected>STA</option>
                     </select>
                 </div>
+                <div class="field-desc">STA joins an existing Wi-Fi network, AP makes its own network, AP+STA does both.</div>
 
                 <div id="q_block_sta" style="display:block;">
                     <div class="sub-header">Station (Client) Settings</div>
@@ -1264,6 +1273,7 @@
                         <input type="text" id="q_sta_status" value="Connected" readonly
                             style="color:var(--success-color);">
                     </div>
+                <div class="field-desc">Current state of the connection to the router (read only).</div>
 
                     <div class="form-group">
                         <div class="label">STA SSID :</div>
@@ -1272,6 +1282,7 @@
                         <button class="btn btn-secondary scan-btn" style="margin-left:10px;"
                             onclick="scanWifi('quick')">SCAN</button>
                     </div>
+                <div class="field-desc">Name of the Wi-Fi network to join. Use Scan to pick one.</div>
                     <div class="form-group">
                         <div class="label">STA BSSID :</div>
                         <input type="text" id="q_sta_bssid"
@@ -1279,6 +1290,7 @@
                             maxlength="17" style="font-family:monospace;"
                             oninput="syncConfig('sta_bssid', this.value); markDirty('net_quick')">
                     </div>
+                <div class="field-desc">MAC address of the router to join. Empty = any router with this name.</div>
                     <div class="form-group">
                         <div class="label">Security Type :</div>
                         <select id="q_sta_sec" onchange="syncConfig('sta_sec', this.value)">
@@ -1289,12 +1301,14 @@
                             <option value="OPEN">Open</option>
                         </select>
                     </div>
+                <div class="field-desc">Security of the router: Open, WPA2, WPA3 or Mixed (WPA2/WPA3). Must match the router.</div>
                     <div class="form-group">
                         <div class="label">STA Password :</div>
                         <input type="password" id="q_sta_pass" oninput="syncConfig('sta_pass', this.value)">
                         <button type="button" class="eye-btn" onclick="togglePassVis('q_sta_pass',this)" title="Show password"><span class="eye-icon"><span class="eye-slash"></span></span></button>
                         <span id="q_sta_pass_ind" class="pass-saved-badge">🔒 SAVED</span>
                     </div>
+                <div class="field-desc">Wi-Fi password of the router (8 to 63 characters).</div>
                     <div class="form-group">
                         <div class="label">DHCP Mode :</div>
                         <select id="q_sta_dhcp" onchange="syncConfig('sta_dhcp', this.value)">
@@ -1302,25 +1316,30 @@
                             <option value="STATIC">STATIC</option>
                         </select>
                     </div>
+                <div class="field-desc">DHCP: the router gives the address. Static: use the address fields below.</div>
                     <div class="form-group">
                         <div class="label">STA IP Address :</div>
                         <input type="text" id="q_sta_ip" value="192.168.1.115"
                             oninput="syncConfig('sta_ip', this.value)">
                     </div>
+                <div class="field-desc">Fixed IPv4 address of this module on the router network (Static only).</div>
                     <div class="form-group">
                         <div class="label">STA Subnet Mask :</div>
                         <input type="text" id="q_sta_mask" value="255.255.255.0"
                             oninput="syncConfig('sta_mask', this.value)">
                     </div>
+                <div class="field-desc">Subnet mask of the router network, usually 255.255.255.0 (Static only).</div>
                     <div class="form-group">
                         <div class="label">STA Gateway :</div>
                         <input type="text" id="q_sta_gate" value="192.168.1.1"
                             oninput="syncConfig('sta_gate', this.value)">
                     </div>
+                <div class="field-desc">IP address of the router, used to leave the local network (Static only).</div>
                     <div class="form-group">
                         <div class="label">STA DNS :</div>
                         <input type="text" id="q_sta_dns" value="8.8.8.8" oninput="syncConfig('sta_dns', this.value)">
                     </div>
+                <div class="field-desc">DNS server used to resolve domain names (Static only).</div>
                 </div>
 
                 <div id="q_block_ap" style="display:none;">
@@ -1330,6 +1349,7 @@
                         <input type="text" id="q_ap_ssid" value="AEI-Adapter-AP"
                             oninput="syncConfig('ap_ssid', this.value)">
                     </div>
+                <div class="field-desc">Name of the Wi-Fi network this module makes.</div>
                     <div class="form-group">
                         <div class="label">AP Security :</div>
                         <select id="q_ap_sec" onchange="syncConfig('ap_sec', this.value)">
@@ -1340,12 +1360,14 @@
                             <option value="OPEN">Open</option>
                         </select>
                     </div>
+                <div class="field-desc">Security of the module network: Open, WPA2, WPA3 or Mixed.</div>
                     <div class="form-group">
                         <div class="label">AP Password :</div>
                         <input type="password" id="q_ap_pass" oninput="syncConfig('ap_pass', this.value)">
                         <button type="button" class="eye-btn" onclick="togglePassVis('q_ap_pass',this)" title="Show password"><span class="eye-icon"><span class="eye-slash"></span></span></button>
                         <span id="q_ap_pass_ind" class="pass-saved-badge">🔒 SAVED</span>
                     </div>
+                <div class="field-desc">Password for devices that join the module network (8 to 63 characters).</div>
                     <div class="form-group">
                         <div class="label">AP DHCP Mode :</div>
                         <select id="q_ap_dhcp" onchange="syncConfig('ap_dhcp', this.value)">
@@ -1353,6 +1375,7 @@
                             <option value="STATIC">STATIC</option>
                         </select>
                     </div>
+                <div class="field-desc">On: the module gives addresses to devices that join its network.</div>
                     <div class="form-group">
                         <div class="label">AP Channel :</div>
                         <select id="q_ap_channel" onchange="syncConfig('ap_channel', this.value)">
@@ -1371,23 +1394,28 @@
                             <option value="13">13</option>
                         </select>
                     </div>
+                <div class="field-desc">Wi-Fi channel of the module network. A STA connection forces the router channel.</div>
                     <div class="form-group">
                         <div class="label">AP IP Address :</div>
                         <input type="text" id="q_ap_ip" value="192.168.4.1" oninput="syncConfig('ap_ip', this.value)">
                     </div>
+                <div class="field-desc">IPv4 address of the module on its own network.</div>
                     <div class="form-group">
                         <div class="label">AP Subnet Mask :</div>
                         <input type="text" id="q_ap_mask" value="255.255.255.0"
                             oninput="syncConfig('ap_mask', this.value)">
                     </div>
+                <div class="field-desc">Subnet mask of the module network, usually 255.255.255.0.</div>
                     <div class="form-group">
                         <div class="label">AP Gateway :</div>
                         <input type="text" id="q_ap_gate" value="192.168.4.1" oninput="syncConfig('ap_gate', this.value)">
                     </div>
+                <div class="field-desc">Gateway address given to devices on the module network.</div>
                     <div class="form-group">
                         <div class="label">AP DNS :</div>
                         <input type="text" id="q_ap_dns" value="8.8.8.8" oninput="syncConfig('ap_dns', this.value)">
                     </div>
+                <div class="field-desc">DNS address given to devices on the module network.</div>
                 </div>
 
                 <div class="form-group">
@@ -1397,6 +1425,7 @@
                         <option value="YES">YES</option>
                     </select>
                 </div>
+                <div class="field-desc">Lets the Wi-Fi radio sleep between beacons. Saves power, but replies can be late.</div>
 
                 <div class="btn-group">
                     <button class="btn btn-secondary" onclick="loadNetConfig()">DEFAULT</button>
@@ -1420,6 +1449,7 @@
                         <option value="ALL">ALL</option>
                     </select>
                 </div>
+                <div class="field-desc">Serial port the settings below apply to.</div>
                 <div class="form-group">
                     <div class="label">Baudrate :</div>
                     <select id="q_c_baud" onchange="syncLowLevel('baud', this.value)">
@@ -1430,6 +1460,7 @@
                         <option value="57600">57600</option>
                     </select>
                 </div>
+                <div class="field-desc">Serial speed in bits per second. Must equal the speed of the connected device.</div>
                 <div class="form-group">
                     <div class="label">Data Bits :</div>
                     <select id="q_c_data" onchange="syncLowLevel('data', this.value)">
@@ -1437,6 +1468,7 @@
                         <option value="7">7</option>
                     </select>
                 </div>
+                <div class="field-desc">Data bits of each serial character, usually 8.</div>
                 <div class="form-group">
                     <div class="label">Parity Bits :</div>
                     <select id="q_c_parity" onchange="syncLowLevel('parity', this.value)">
@@ -1445,6 +1477,7 @@
                         <option value="ODD">ODD</option>
                     </select>
                 </div>
+                <div class="field-desc">Parity check of each serial character: None, Even or Odd. Must equal the device.</div>
                 <div class="form-group">
                     <div class="label">Stop Bits :</div>
                     <select id="q_c_stop" onchange="syncLowLevel('stop', this.value)">
@@ -1452,6 +1485,7 @@
                         <option value="2">2</option>
                     </select>
                 </div>
+                <div class="field-desc">Stop bits of each serial character, usually 1.</div>
                 <div class="form-group">
                     <div class="label">RS485 Mode :</div>
                     <select id="q_c_rs485" onchange="syncLowLevel('rs485', this.value)">
@@ -1459,6 +1493,7 @@
                         <option value="YES">YES</option>
                     </select>
                 </div>
+                <div class="field-desc">On: the serial port is used as RS485 (half duplex).</div>
                 <div class="form-group">
                     <div class="label">RS485 Auto Dir :</div>
                     <select id="q_c_rs485_auto" onchange="syncLowLevel('rs485_auto', this.value)">
@@ -1466,6 +1501,7 @@
                         <option value="NO">NO</option>
                     </select>
                 </div>
+                <div class="field-desc">On: the direction pin is switched by the module. Off: the device switches it.</div>
                 <div class="form-group">
                     <div class="label">Flow Control :</div>
                     <select id="q_c_flow" onchange="syncLowLevel('flow', this.value)">
@@ -1473,6 +1509,7 @@
                         <option value="RTS_CTS">RTS/CTS</option>
                     </select>
                 </div>
+                <div class="field-desc">Hardware flow control (RTS/CTS). Off for most Modbus devices.</div>
                 <div class="form-group">
                     <div class="label">Protocol Bridge :</div>
                     <select id="q_c_proto" onchange="syncLowLevel('proto', this.value)">
@@ -1481,6 +1518,7 @@
                         <option value="APPLICATION">APPLICATION (POLLING)</option>
                     </select>
                 </div>
+                <div class="field-desc">What the module does with serial data: pass it on as it is, convert Modbus RTU to Modbus TCP, or poll Modbus devices itself.</div>
                 <div class="form-group">
                     <div class="label">Polling :</div>
                     <select id="q_c_polling" onchange="syncLowLevel('polling', this.value)">
@@ -1488,6 +1526,7 @@
                         <option value="YES">YES (ON)</option>
                     </select>
                 </div>
+                <div class="field-desc">On: the module reads the Modbus devices itself (Application Settings) and sends the values.</div>
                 <div class="btn-group">
                     <button class="btn btn-secondary" onclick="loadUartConfig()">DEFAULT</button>
                     <button class="btn btn-primary" onclick="saveConfig('comm_low')">APPLY</button>
@@ -1501,6 +1540,7 @@
                     <div class="label">Interval (ms) :</div>
                     <input type="number" id="q_t_interval" value="1000" oninput="syncTest('interval', this.value)">
                 </div>
+                <div class="field-desc">Time in ms between two polling rounds. 10 ms is the smallest step.</div>
 
                 <div class="form-group">
                     <div class="label">Protocol :</div>
@@ -1509,6 +1549,7 @@
                         <option value="UART_RAW">UART RAW</option>
                     </select>
                 </div>
+                <div class="field-desc">Packet format of the data sent to the network.</div>
 
                 <div id="q_test_modbus_ui">
                     <div class="test-grid">
@@ -1557,10 +1598,12 @@
                         <div class="label">Raw Data :</div>
                         <input type="text" id="q_t_raw" value="435D502D46070DAD" oninput="syncTest('raw', this.value)">
                     </div>
+                <div class="field-desc">Send the Modbus reply bytes as they are.</div>
                     <div class="form-group">
                         <div class="label">Decode Data :</div>
                         <input type="text" id="q_t_decode" value="4.025" readonly style="color:var(--accent-color);">
                     </div>
+                <div class="field-desc">Send the decoded values (type, value) in the aggregated packet.</div>
                     <div class="btn-group">
                         <button class="btn btn-secondary" onclick="sendUartMessage()">SEND</button>
                         <button class="btn btn-primary" onclick="sendModbusRequest()">REQUEST</button>
@@ -1613,6 +1656,7 @@
                         <option value="LORAWAN">LoRaWAN</option>
                     </select>
                 </div>
+                <div class="field-desc">Radio interface used for the network. This module has Wi-Fi only.</div>
                 <div class="form-group">
                     <div class="label">Mode :</div>
                     <select id="n_mode" onchange="syncConfig('mode', this.value)">
@@ -1621,6 +1665,7 @@
                         <option value="STA" selected>STA</option>
                     </select>
                 </div>
+                <div class="field-desc">STA joins an existing Wi-Fi network, AP makes its own network, AP+STA does both.</div>
 
                 <div id="n_block_sta" style="display:block;">
                     <div class="sub-header">Station (Client) Settings</div>
@@ -1629,6 +1674,7 @@
                         <input type="text" id="n_sta_status" value="Connected" readonly
                             style="color:var(--success-color);">
                     </div>
+                <div class="field-desc">Current state of the connection to the router (read only).</div>
 
                     <div class="form-group">
                         <div class="label">STA SSID :</div>
@@ -1637,6 +1683,7 @@
                         <button class="btn btn-secondary scan-btn" style="margin-left:10px;"
                             onclick="scanWifi('network')">SCAN</button>
                     </div>
+                <div class="field-desc">Name of the Wi-Fi network to join. Use Scan to pick one.</div>
                     <div class="form-group">
                         <div class="label">STA BSSID :</div>
                         <input type="text" id="n_sta_bssid"
@@ -1644,6 +1691,7 @@
                             maxlength="17" style="font-family:monospace;"
                             oninput="syncConfig('sta_bssid', this.value); markDirty('net_wifi')">
                     </div>
+                <div class="field-desc">MAC address of the router to join. Empty = any router with this name.</div>
                     <div class="form-group">
                         <div class="label">Security Type :</div>
                         <select id="n_sta_sec" onchange="syncConfig('sta_sec', this.value)">
@@ -1654,12 +1702,14 @@
                             <option value="OPEN">Open</option>
                         </select>
                     </div>
+                <div class="field-desc">Security of the router: Open, WPA2, WPA3 or Mixed (WPA2/WPA3). Must match the router.</div>
                     <div class="form-group">
                         <div class="label">STA Password :</div>
                         <input type="password" id="n_sta_pass" oninput="syncConfig('sta_pass', this.value)">
                         <button type="button" class="eye-btn" onclick="togglePassVis('n_sta_pass',this)" title="Show password"><span class="eye-icon"><span class="eye-slash"></span></span></button>
                         <span id="n_sta_pass_ind" class="pass-saved-badge">🔒 SAVED</span>
                     </div>
+                <div class="field-desc">Wi-Fi password of the router (8 to 63 characters).</div>
                     <div class="form-group">
                         <div class="label">DHCP Mode :</div>
                         <select id="n_sta_dhcp" onchange="syncConfig('sta_dhcp', this.value)">
@@ -1667,25 +1717,30 @@
                             <option value="STATIC">STATIC</option>
                         </select>
                     </div>
+                <div class="field-desc">DHCP: the router gives the address. Static: use the address fields below.</div>
                     <div class="form-group">
                         <div class="label">STA IP Address :</div>
                         <input type="text" id="n_sta_ip" value="192.168.1.115"
                             oninput="syncConfig('sta_ip', this.value)">
                     </div>
+                <div class="field-desc">Fixed IPv4 address of this module on the router network (Static only).</div>
                     <div class="form-group">
                         <div class="label">STA Subnet Mask :</div>
                         <input type="text" id="n_sta_mask" value="255.255.255.0"
                             oninput="syncConfig('sta_mask', this.value)">
                     </div>
+                <div class="field-desc">Subnet mask of the router network, usually 255.255.255.0 (Static only).</div>
                     <div class="form-group">
                         <div class="label">STA Gateway :</div>
                         <input type="text" id="n_sta_gate" value="192.168.1.1"
                             oninput="syncConfig('sta_gate', this.value)">
                     </div>
+                <div class="field-desc">IP address of the router, used to leave the local network (Static only).</div>
                     <div class="form-group">
                         <div class="label">STA DNS :</div>
                         <input type="text" id="n_sta_dns" value="8.8.8.8" oninput="syncConfig('sta_dns', this.value)">
                     </div>
+                <div class="field-desc">DNS server used to resolve domain names (Static only).</div>
                 </div>
 
                 <div id="n_block_ap" style="display:none;">
@@ -1695,6 +1750,7 @@
                         <input type="text" id="n_ap_ssid" value="AEI-Adapter-AP"
                             oninput="syncConfig('ap_ssid', this.value)">
                     </div>
+                <div class="field-desc">Name of the Wi-Fi network this module makes.</div>
                     <div class="form-group">
                         <div class="label">AP Security :</div>
                         <select id="n_ap_sec" onchange="syncConfig('ap_sec', this.value)">
@@ -1705,12 +1761,14 @@
                             <option value="OPEN">Open</option>
                         </select>
                     </div>
+                <div class="field-desc">Security of the module network: Open, WPA2, WPA3 or Mixed.</div>
                     <div class="form-group">
                         <div class="label">AP Password :</div>
                         <input type="password" id="n_ap_pass" oninput="syncConfig('ap_pass', this.value)">
                         <button type="button" class="eye-btn" onclick="togglePassVis('n_ap_pass',this)" title="Show password"><span class="eye-icon"><span class="eye-slash"></span></span></button>
                         <span id="n_ap_pass_ind" class="pass-saved-badge">🔒 SAVED</span>
                     </div>
+                <div class="field-desc">Password for devices that join the module network (8 to 63 characters).</div>
                     <div class="form-group">
                         <div class="label">AP DHCP Mode :</div>
                         <select id="n_ap_dhcp" onchange="syncConfig('ap_dhcp', this.value)">
@@ -1718,6 +1776,7 @@
                             <option value="STATIC">STATIC</option>
                         </select>
                     </div>
+                <div class="field-desc">On: the module gives addresses to devices that join its network.</div>
                     <div class="form-group">
                         <div class="label">AP Channel :</div>
                         <select id="n_ap_channel" onchange="syncConfig('ap_channel', this.value)">
@@ -1736,23 +1795,28 @@
                             <option value="13">13</option>
                         </select>
                     </div>
+                <div class="field-desc">Wi-Fi channel of the module network. A STA connection forces the router channel.</div>
                     <div class="form-group">
                         <div class="label">AP IP Address :</div>
                         <input type="text" id="n_ap_ip" value="192.168.4.1" oninput="syncConfig('ap_ip', this.value)">
                     </div>
+                <div class="field-desc">IPv4 address of the module on its own network.</div>
                     <div class="form-group">
                         <div class="label">AP Subnet Mask :</div>
                         <input type="text" id="n_ap_mask" value="255.255.255.0"
                             oninput="syncConfig('ap_mask', this.value)">
                     </div>
+                <div class="field-desc">Subnet mask of the module network, usually 255.255.255.0.</div>
                     <div class="form-group">
                         <div class="label">AP Gateway :</div>
                         <input type="text" id="n_ap_gate" value="192.168.4.1" oninput="syncConfig('ap_gate', this.value)">
                     </div>
+                <div class="field-desc">Gateway address given to devices on the module network.</div>
                     <div class="form-group">
                         <div class="label">AP DNS :</div>
                         <input type="text" id="n_ap_dns" value="8.8.8.8" oninput="syncConfig('ap_dns', this.value)">
                     </div>
+                <div class="field-desc">DNS address given to devices on the module network.</div>
                 </div>
 
                 <div class="form-group">
@@ -1762,6 +1826,7 @@
                         <option value="YES">YES</option>
                     </select>
                 </div>
+                <div class="field-desc">Lets the Wi-Fi radio sleep between beacons. Saves power, but replies can be late.</div>
 
                 <div class="btn-group">
                     <button class="btn btn-secondary" onclick="loadNetConfig()">DEFAULT</button>
@@ -1778,6 +1843,7 @@
                     <div class="label">Status :</div>
                     <input type="text" id="e_status" value="Disconnected" readonly style="color:var(--danger-color);">
                 </div>
+                <div class="field-desc">Current state of the wired network port (read only).</div>
 
                 <div class="form-group">
                     <div class="label">Bridge Mode :</div>
@@ -1787,6 +1853,7 @@
                         <option value="ROUTER">ROUTER</option>
                     </select>
                 </div>
+                <div class="field-desc">Whether the wired port is bridged to Wi-Fi or used on its own.</div>
                 <div class="form-group">
                     <div class="label">DHCP Mode :</div>
                     <select id="e_dhcp" onchange="toggleDHCP('eth')">
@@ -1794,22 +1861,27 @@
                         <option value="STATIC">STATIC</option>
                     </select>
                 </div>
+                <div class="field-desc">DHCP: the router gives the address. Static: use the address fields below.</div>
                 <div class="form-group">
                     <div class="label">IP Address :</div>
                     <input type="text" id="e_ip" value="192.168.1.115">
                 </div>
+                <div class="field-desc">Fixed IPv4 address of the wired port (Static only).</div>
                 <div class="form-group">
                     <div class="label">Subnet Mask :</div>
                     <input type="text" id="e_mask" value="255.255.255.0">
                 </div>
+                <div class="field-desc">Subnet mask of the wired port, usually 255.255.255.0 (Static only).</div>
                 <div class="form-group">
                     <div class="label">Gateway :</div>
                     <input type="text" id="e_gate" value="192.168.1.1">
                 </div>
+                <div class="field-desc">Gateway of the wired network (Static only).</div>
                 <div class="form-group">
                     <div class="label">DNS :</div>
                     <input type="text" id="e_dns" value="8.8.8.8">
                 </div>
+                <div class="field-desc">DNS server of the wired network (Static only).</div>
                 <div class="btn-group">
                     <button class="btn btn-secondary" onclick="loadNetConfig()">DEFAULT</button>
                     <button class="btn btn-primary" onclick="saveConfig('net_eth')">APPLY</button>
@@ -1833,6 +1905,7 @@
                         <option value="ALL">ALL</option>
                     </select>
                 </div>
+                <div class="field-desc">Serial port the settings below apply to.</div>
                 <div class="form-group">
                     <div class="label">Baudrate :</div>
                     <select id="c_baud" onchange="markDirty('comm_low')">
@@ -1849,6 +1922,7 @@
                         <option value="921600">921600</option>
                     </select>
                 </div>
+                <div class="field-desc">Serial speed in bits per second. Must equal the speed of the connected device.</div>
                 <div class="form-group">
                     <div class="label">Data Bits :</div>
                     <select id="c_data" onchange="markDirty('comm_low')">
@@ -1856,6 +1930,7 @@
                         <option value="7">7</option>
                     </select>
                 </div>
+                <div class="field-desc">Data bits of each serial character, usually 8.</div>
                 <div class="form-group">
                     <div class="label">Parity Bits :</div>
                     <select id="c_parity" onchange="markDirty('comm_low')">
@@ -1864,6 +1939,7 @@
                         <option value="ODD">ODD</option>
                     </select>
                 </div>
+                <div class="field-desc">Parity check of each serial character: None, Even or Odd. Must equal the device.</div>
                 <div class="form-group">
                     <div class="label">Stop Bits :</div>
                     <select id="c_stop" onchange="markDirty('comm_low')">
@@ -1871,6 +1947,7 @@
                         <option value="2">2</option>
                     </select>
                 </div>
+                <div class="field-desc">Stop bits of each serial character, usually 1.</div>
                 <div class="form-group">
                     <div class="label">RS485 Mode :</div>
                     <select id="c_rs485" onchange="syncLowLevel('rs485', this.value); markDirty('comm_low')">
@@ -1878,6 +1955,7 @@
                         <option value="YES">YES</option>
                     </select>
                 </div>
+                <div class="field-desc">On: the serial port is used as RS485 (half duplex).</div>
                 <div class="form-group">
                     <div class="label">RS485 Auto Dir :</div>
                     <select id="c_rs485_auto" onchange="syncLowLevel('rs485_auto', this.value); markDirty('comm_low')">
@@ -1885,6 +1963,7 @@
                         <option value="NO">NO</option>
                     </select>
                 </div>
+                <div class="field-desc">On: the direction pin is switched by the module. Off: the device switches it.</div>
                 <div class="form-group">
                     <div class="label">Flow Control :</div>
                     <select id="c_flow" onchange="syncLowLevel('flow', this.value); markDirty('comm_low')">
@@ -1892,6 +1971,7 @@
                         <option value="RTS_CTS">RTS/CTS</option>
                     </select>
                 </div>
+                <div class="field-desc">Hardware flow control (RTS/CTS). Off for most Modbus devices.</div>
                 <div class="form-group">
                     <div class="label">Protocol Bridge :</div>
                     <select id="c_proto" onchange="syncLowLevel('proto', this.value); markDirty('comm_low')">
@@ -1900,6 +1980,7 @@
                         <option value="APPLICATION">APPLICATION (POLLING)</option>
                     </select>
                 </div>
+                <div class="field-desc">What the module does with serial data: pass it on as it is, convert Modbus RTU to Modbus TCP, or poll Modbus devices itself.</div>
                 <div class="form-group">
                     <div class="label">Polling :</div>
                     <select id="c_polling" onchange="syncLowLevel('polling', this.value); markDirty('comm_low')">
@@ -1907,6 +1988,7 @@
                         <option value="YES">YES (ON)</option>
                     </select>
                 </div>
+                <div class="field-desc">On: the module reads the Modbus devices itself (Application Settings) and sends the values.</div>
                 <div class="btn-group">
                     <button class="btn btn-secondary" onclick="loadUartConfig()">DEFAULT</button>
                     <button class="btn btn-primary" onclick="saveConfig('comm_low')">APPLY</button>
@@ -1918,6 +2000,19 @@
                     High Level Communication Configuration
                     <span id="dirty_comm_high" class="dirty-indicator">● UNSAVED</span>
                     <span id="status_comm_high" class="status-indicator"></span><span id="badge_comm_high" class="effect-badge badge-restart">Restart Required</span>
+                </div>
+
+                <div id="connmon_section">
+                <div class="sub-header">
+                    Connection Monitor
+                    <span style="font-weight:400; font-size:11px; color:#888; margin-left:8px;">live — TCP/UDP links, read every 2 s</span>
+                </div>
+                <div style="overflow-x:auto;">
+                    <table class="connmon-table">
+                        <thead><tr><th>Status</th><th>Role</th><th>Proto</th><th>Local (Src)</th><th>Remote (Dest)</th><th>RX</th><th>TX</th><th>Action</th></tr></thead>
+                        <tbody id="connmon_body"><tr><td colspan="8" style="text-align:center; color:#666;">Waiting for live data…</td></tr></tbody>
+                    </table>
+                </div>
                 </div>
 
                 <div class="sub-header">TCP/UDP Configuration (Socket A)</div>
@@ -1934,6 +2029,7 @@
                             <div class="label">Protocol :</div>
                             <select id="out_proto" onchange="toggleOutboundFields()"><option value="TCP">TCP</option><option value="UDP">UDP</option></select>
                         </div>
+                <div class="field-desc">TCP is a connection with a check of the data; UDP sends single datagrams without a connection.</div>
                     </div>
                     <div id="grp_out_port">
                         <div class="form-group">
@@ -2006,6 +2102,7 @@
                             <div class="label">Cloud Device ID :</div>
                             <input type="text" id="reg_cloud_id" maxlength="20">
                         </div>
+                <div class="field-desc">ID the module sends to the server so it knows which module this is.</div>
                     </div>
                     <div id="grp_reg_cloud_psw">
                         <div class="form-group">
@@ -2028,12 +2125,14 @@
                             <select id="hb_state" onchange="toggleOutboundFields()"><option value="off">Off</option><option value="on">On</option></select>
                         </div>
                         <div class="field-desc">A small packet sent at a fixed time to keep the connection alive.</div>
+                        <div class="field-desc" id="hb_mb_note" style="display:none;color:#e0a030">Paused: Modbus Polling is on, so no heartbeat packet is sent (it would overlap the poll requests).</div>
                     </div>
                     <div id="grp_hb_dir">
                         <div class="form-group">
                             <div class="label">Direction :</div>
                             <select id="hb_dir"><option value="NET">NET (to the network)</option><option value="COM">COM (to the serial port)</option></select>
                         </div>
+                <div class="field-desc">Direction of the heartbeat packet: towards the network or towards the serial port.</div>
                     </div>
                     <div id="grp_hb_data">
                         <div class="form-group">
@@ -2082,40 +2181,49 @@
                         <option value="ENABLE">Enable</option>
                     </select>
                 </div>
+                <div class="field-desc">On: values are published to an MQTT broker.</div>
 
                 <div id="grp_mqtt_settings" style="display:none;">
                     <div class="form-group">
                         <div class="label">Broker IP Address :</div>
                         <input type="text" id="mqtt_ip" value="10.42.2.1">
                     </div>
+                <div class="field-desc">IP address or domain name of the MQTT broker.</div>
                     <div class="form-group">
                         <div class="label">Broker Port :</div>
                         <input type="number" id="mqtt_port" value="1883">
                     </div>
+                <div class="field-desc">TCP port of the broker, usually 1883 (8883 with SSL).</div>
                     <div class="form-group">
                         <div class="label">Client ID :</div>
                         <input type="text" id="mqtt_client_id" value="AEI_1" placeholder="(Partial Empty)">
                     </div>
+                <div class="field-desc">Name this module uses when it connects to the broker. Must be unique.</div>
                     <div class="form-group">
                         <div class="label">Publish Topic :</div>
                         <input type="text" id="mqtt_pub_topic" value="/rebus/" placeholder="/rebus/">
                     </div>
+                <div class="field-desc">Topic the values are published to.</div>
                     <div class="form-group">
                         <div class="label">Subscribe Topic :</div>
                         <input type="text" id="mqtt_sub_topic" value="/rebus/sub/data/" placeholder="/rebus/sub/data/">
                     </div>
+                <div class="field-desc">Topic the module listens to for commands.</div>
                     <div class="form-group">
                         <div class="label">Merge Topic :</div>
                         <input type="text" id="mqtt_merge_topic" value="/rebus/pack/" placeholder="/rebus/pack/">
                     </div>
+                <div class="field-desc">On: all devices go to one topic. Off: one topic for each device.</div>
                     <div class="form-group">
                         <div class="label">Username :</div>
                         <input type="text" id="mqtt_user" value="admin" placeholder="(Partial Empty)">
                     </div>
+                <div class="field-desc">User name of the broker. Empty = no login.</div>
                     <div class="form-group">
                         <div class="label">Password :</div>
                         <input type="password" id="mqtt_pass" value="PWD" placeholder="(Partial Empty)">
                     </div>
+                <div class="field-desc">Password of the broker user.</div>
                     <div class="form-group">
                         <div class="label">SSL :</div>
                         <select id="mqtt_ssl" onchange="toggleMqttSslUI()">
@@ -2123,6 +2231,7 @@
                             <option value="ENABLE">Enable</option>
                         </select>
                     </div>
+                <div class="field-desc">Encrypt the connection to the broker with TLS.</div>
 
                     <div class="form-group" id="grp_mqtt_cert" style="display:none; margin-left:20px;">
                         <div class="label" style="width:160px; font-size:11px;">- Certificate Validation :</div>
@@ -2131,11 +2240,13 @@
                             <option value="PEER">PEER</option>
                         </select>
                     </div>
+                <div class="field-desc">Check the certificate of the broker. Off accepts any certificate.</div>
 
                     <div class="form-group">
                         <div class="label">QOS :</div>
                         <input type="number" id="mqtt_qos" value="0">
                     </div>
+                <div class="field-desc">Delivery guarantee: 0 at most once, 1 at least once, 2 exactly once.</div>
                     <div class="form-group">
                         <div class="label">Publish By Modbus Name :</div>
                         <select id="mqtt_pub_name">
@@ -2143,6 +2254,7 @@
                             <option value="TRUE">True</option>
                         </select>
                     </div>
+                <div class="field-desc">On: topics use the names of the Modbus devices and registers.</div>
                     <div class="form-group">
                         <div class="label">Subscribe Mode :</div>
                         <select id="mqtt_sub_mode">
@@ -2150,6 +2262,7 @@
                             <option value="TRUE">True</option>
                         </select>
                     </div>
+                <div class="field-desc">How received messages are used: as write commands or as plain data.</div>
                 </div>
 
                 <div class="btn-group">
@@ -2165,6 +2278,7 @@
                     <div class="label">Interval (ms) :</div>
                     <input type="number" id="c_t_interval" value="1000" oninput="syncTest('interval', this.value)">
                 </div>
+                <div class="field-desc">Time in ms between two polling rounds. 10 ms is the smallest step.</div>
 
                 <div class="form-group">
                     <div class="label">Protocol :</div>
@@ -2173,6 +2287,7 @@
                         <option value="UART_RAW">UART RAW</option>
                     </select>
                 </div>
+                <div class="field-desc">Packet format of the data sent to the network.</div>
 
                 <div id="c_test_modbus_ui">
                     <div class="test-grid">
@@ -2221,10 +2336,12 @@
                         <div class="label">Raw Data :</div>
                         <input type="text" id="c_t_raw" value="435D502D46070DAD" oninput="syncTest('raw', this.value)">
                     </div>
+                <div class="field-desc">Send the Modbus reply bytes as they are.</div>
                     <div class="form-group">
                         <div class="label">Decode Data :</div>
                         <input type="text" id="c_t_decode" value="4.025" readonly style="color:var(--accent-color);">
                     </div>
+                <div class="field-desc">Send the decoded values (type, value) in the aggregated packet.</div>
                     <div class="btn-group">
                         <button class="btn btn-secondary" onclick="sendUartMessage()">SEND</button>
                         <button class="btn btn-primary" onclick="sendModbusRequest()">REQUEST</button>
@@ -2274,13 +2391,16 @@
                         <option value="APPLICATION">APPLICATION</option>
                     </select>
                 </div>
+                <div class="field-desc">Application of the module. Modbus Polling reads registers from the serial port by itself.</div>
                 <div class="form-group">
                     <div class="label">Modbus Polling :</div>
-                    <select id="a_polling">
+                    <select id="a_polling" onchange="hbNotice()">
                         <option value="YES">YES (Enabled)</option>
                         <option value="NO">NO (Disabled)</option>
                     </select>
                 </div>
+                <div class="field-desc">YES: the module polls the jobs below and sends the values. NO: the serial port is transparent.</div>
+                <div class="field-desc" id="mb_hb_note" style="display:none;color:#e0a030">The heartbeat packet is paused while Modbus Polling is YES (it would overlap the poll requests on the serial port).</div>
             </div>
 
             <div class="panel">
@@ -2297,6 +2417,7 @@
                         <option value="ALL">ALL</option>
                     </select>
                 </div>
+                <div class="field-desc">How the values leave the module. This module sends over TCP/UDP (Socket A).</div>
                 <div class="form-group">
                     <div class="label">Output Package :</div>
                     <select id="a_package" onchange="toggleMqttTopicConfig()">
@@ -2304,10 +2425,12 @@
                         <option value="TRANSPARENT">Transparent Package (Slow)</option>
                     </select>
                 </div>
+                <div class="field-desc">Format of the data sent: Aggregated packet (all values in one), single (one per register) or raw reply.</div>
                 <div class="form-group">
                     <div class="label">Pulling Interval (ms) :</div>
                     <input type="number" id="a_interval" value="1000" min="10" oninput="applyGlobalInterval(); markDirty('app_modbus')">
                 </div>
+                <div class="field-desc">Time in ms between polling rounds. 10 is the smallest step; devices that answer slowly need more.</div>
                 <div class="form-group">
                     <div class="label">Same Interval?</div>
                     <select id="a_same" onchange="applyGlobalInterval(); markDirty('app_modbus')">
@@ -2327,6 +2450,7 @@
                             <option value="SPECIFY">Specify Custom Topics</option>
                         </select>
                     </div>
+                <div class="field-desc">Topic of each device: its own name, or topics you write in the table.</div>
 
                     <div id="mqtt_custom_topic_ui" style="display:none;">
                         <div style="text-align:right; margin-bottom:5px;">
@@ -2353,6 +2477,15 @@
                     <span>Modbus Registry Table</span>
                     <button class="btn btn-primary" onclick="createNewDevice()"
                         style="padding: 4px 12px; font-size: 11px;">+ Add Device</button>
+                </div>
+
+                <div class="sub-header" style="margin-top: 8px; padding-top: 0; display:flex; gap:8px; align-items:center;">
+                    <span style="font-size:11px;color:#888;">Jobs Config:</span>
+                    <label style="font-size:11px; cursor:pointer; margin:0;" title="Import ONLY the Modbus Polling jobs from a jobs-only JSON file - does not touch network/UART/socket/app settings.">
+                        <input id="import_jobs_file" type="file" accept=".json,application/json" style="display:none;" onchange="loadJobsOnlyFile(event)">
+                        <span class="btn btn-secondary" style="display:inline-block; padding:4px 12px; font-size:11px;">IMPORT</span>
+                    </label>
+                    <button class="btn btn-secondary" onclick="exportJobsOnly()" style="padding: 4px 12px; font-size: 11px;" title="Export ONLY the Modbus Polling jobs (same data as Device Configuration's Full Export, filtered to just 'jobs').">EXPORT</button>
                 </div>
 
                 <div id="modbusDevicesContainer">
@@ -2420,18 +2553,22 @@
                     <div class="label">Device Name :</div>
                     <input type="text" id="d_name" value="AEI Adapter v1.0">
                 </div>
+                <div class="field-desc">Name of this module, shown in Discovery and to other devices.</div>
                 <div class="form-group">
                     <div class="label">Firmware Ver :</div>
                     <input type="text" id="d_fw_ver" value="1.0.0" readonly style="color:#888;">
                 </div>
+                <div class="field-desc">Firmware version running now (read only).</div>
                 <div class="form-group">
                     <div class="label">Hardware Ver :</div>
                     <input type="text" id="d_hw_ver" value="ESP32-C3" readonly style="color:#888;">
                 </div>
+                <div class="field-desc">Hardware version of the module (read only).</div>
                 <div class="form-group">
                     <div class="label">MAC Address :</div>
                     <input type="text" id="d_mac" value="–" readonly style="color:#888;">
                 </div>
+                <div class="field-desc">MAC address of the module (read only).</div>
 
                 <div class="sub-header" style="border-top: 1px dashed #444; margin-top: 20px; padding-top: 10px;">
                     Firmware Upgrade</div>
@@ -2440,6 +2577,7 @@
                     <div class="label">Firmware File :</div>
                     <input type="file" id="fw_file" accept=".bin">
                 </div>
+                <div class="field-desc">Firmware image to upload. The module restarts when the upload is finished.</div>
 
                 <div class="form-group" id="fw_progress_wrapper" style="display:none; align-items:center;">
                     <div class="label">Progress :</div>
@@ -2450,6 +2588,7 @@
                     </div>
                     <span id="fw_progress_percent" style="font-size:12px; min-width:40px;">0%</span>
                 </div>
+                <div class="field-desc">Progress of the firmware upload.</div>
 
                 <div style="text-align:right; margin-top:10px;">
                     <button class="btn btn-primary" onclick="uploadFirmware()"
@@ -2463,6 +2602,35 @@
                 </div>
             </div>
 
+            <div class="panel" style="padding:0; overflow:hidden;">
+                <div class="panel-header" style="padding:14px 20px; border-bottom:1px solid var(--border-color);">
+                    Device Configuration (Full Export / Import)
+                    <span id="status_full_config" class="status-indicator"></span>
+                    <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:normal; font-size:12px; text-transform:none; letter-spacing:0; margin:0;">
+                        <span style="color:var(--text-secondary); user-select:none;">Edit</span>
+                        <input type="checkbox" id="full_config_edit_toggle" onchange="toggleFullConfigEdit(this.checked)">
+                    </label>
+                </div>
+                <div style="position:relative;">
+                    <textarea id="full_config_json" spellcheck="false" readonly oninput="setFullConfigApplyEnabled(true)"
+                        placeholder="Click FETCH to pull the current config from the device, IMPORT to load a JSON file, or EXPORT to download..."
+                        style="width:100%; height:360px; background:#1e1e1e; color:#d4d4d4; border:none; border-radius:0; padding:14px 16px; font-family:monospace; font-size:12px; resize:vertical; line-height:1.6; outline:none; box-sizing:border-box; tab-size:2; cursor:default;"></textarea>
+                </div>
+                <div style="padding:6px 14px; background:var(--bg-input); border-top:1px solid var(--border-color); font-size:10px; color:var(--text-secondary);">
+                    Read-only - toggle <b>Edit</b> to modify. <b>FETCH</b> pulls the current config into this editor. <b>IMPORT</b> loads a JSON file. <b>EXPORT</b> downloads the current config. <b>APPLY</b> sends it to the device (Wi-Fi, UART, socket, application, device name, jobs; job names and the sections this board does not have are ignored).
+                </div>
+                <div style="display:flex; align-items:center; justify-content:flex-end; gap:10px; padding:12px 14px; background:var(--bg-input); border-top:1px solid var(--border-color);">
+                    <button id="btn_full_config_fetch" onclick="loadFullConfigToEditor()" class="btn btn-secondary">FETCH</button>
+                    <label style="font-size:11px; cursor:pointer; margin:0;">
+                        <input id="import_config_file" type="file" accept=".json,application/json" style="display:none;" onchange="loadFullConfigFile(event)">
+                        <span class="btn btn-secondary" style="display:inline-block;">IMPORT</span>
+                    </label>
+                    <button onclick="exportFullConfig()" class="btn btn-secondary">EXPORT</button>
+                    <button onclick="copyFullConfig()" class="btn btn-secondary">COPY</button>
+                    <button id="full_config_apply_btn" onclick="applyFullConfig()" class="btn btn-primary" disabled style="opacity:0.4; cursor:not-allowed;">APPLY</button>
+                </div>
+            </div>
+
             <div class="panel">
                 <div class="panel-header">
                     User Management
@@ -2472,18 +2640,22 @@
                     <div class="label">Username :</div>
                     <input type="text" id="user_username" value="admin" readonly style="color:#888;">
                 </div>
+                <div class="field-desc">User name for the web page login.</div>
                 <div class="form-group">
                     <div class="label">Current Password :</div>
                     <input type="password" id="user_current_pass" placeholder="Enter current password">
                 </div>
+                <div class="field-desc">Current password, needed to change the login.</div>
                 <div class="form-group">
                     <div class="label">New Password :</div>
                     <input type="password" id="user_new_pass" placeholder="Enter new password">
                 </div>
+                <div class="field-desc">New password for the web page login.</div>
                 <div class="form-group">
                     <div class="label">Confirm Password :</div>
                     <input type="password" id="user_confirm_pass" placeholder="Confirm new password">
                 </div>
+                <div class="field-desc">Type the new password again.</div>
                 <div id="password_error"
                     style="color:var(--danger-color); font-size:11px; margin-left:180px; margin-top:-10px; margin-bottom:10px; min-height:14px;">
                 </div>

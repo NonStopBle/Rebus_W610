@@ -68,8 +68,8 @@ async function open() {
     assert.strictEqual(w.JOBTEXT_MAX, 255); w.JOBTEXT_MAX = 100; await w.saveModbus(); assert(/of 100 characters/i.test($('status_app_modbus').innerText), 'the limit is enforced: ' + $('status_app_modbus').innerText);
     w.JOBTEXT_MAX = 255; await w.saveModbus(); t = (await state()).ModbusPoll_Time; console.log(t.length, t);
     const back = w.jobsParse(t).jobs; assert.strictEqual(back.length, 14 * 11, '154 jobs on the board from 14 stored registers');
-    assert(/;G0,14,,2,3,4,5,6,7,8,9,10,11$/.test(t), 'one G token for ten meters'); assert.strictEqual(back.filter(j => j.src != null).length, 140);
+    assert(/;G0,14,,2-11$/.test(t), 'one G token for ten meters'); assert.strictEqual(back.filter(j => j.src != null).length, 140);
     assert(t.length <= 255 && t.length < 14 * 14 + 40, 'the text is the 14 registers plus one token, not 11 times that');
     console.log('ui_copy OK');
-  } catch (e) { console.error(e); process.exitCode = 1; } finally { fb.kill(); }
+  } catch (e) { console.error(e); process.exitCode = 1; } finally { fb.kill(); setTimeout(() => process.exit(process.exitCode || 0), 100); }
 })();

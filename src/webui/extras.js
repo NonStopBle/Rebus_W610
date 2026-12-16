@@ -3,6 +3,7 @@
    Row: [key, label, kind, options, extra]  kind: sel [[value,text]...] | txt [maxlen] | num [min,max] | area [maxlen];  extra: {dep:[key,value], pg, cmd, id, alias, desc}
    Every row reads and writes through the shim of w610.js (R / S), so they are the same ids the stock pages post. */
 var ON = [['off', 'Disable'], ['on', 'Enable']], OO = [['off', 'off'], ['on', 'on']], AC = ' Application Setting';
+var XD = {"m2m_udlx":"Uses the serial port as RS485 (half duplex).","m2m_aabr":"The module adapts its baudrate to the first data it receives (RFC2217).","trxen_en":"Switches the RS485 direction pin by itself.","trxt_Time":"Delay in us before the direction pin changes.","httpdscmode_en":"Long: the HTTP connection stays open. Short: it is closed after the time below.","Httpdscmode_Time":"Closes a short connection after this time.","httpd_mode":"New: you write the whole header yourself. Old: the fields below.","httpd_server":"Address of the HTTP server the data is sent to.","httpd_port":"Port of the HTTP server.","httpd_type":"HTTP request type used to send the data.","httpd_path":"Path of the request on the server.","httpd_cnec":"Value of the Connection header.","httpd_user":"Value of the User-Agent header.","httpd_cntype":"Value of the Content-type header.","Timeout_Time_name":"Reboots the module when no data passes for this time.","reboottime_mode":"Reboots the module at a fixed time interval.","RebootTime_Time":"The module reboots every this many hours.","upgrade_ip":"Address of the server that has the new firmware.","upgrade_port":"Port of the firmware server.","upgrade_to":"Minutes between two contacts with the server.","monitor_mode":"Sends the module state to a monitor server.","monitor_to":"Minutes between two reports to the monitor server.","upnp_ext_port":"Port the router opens to the outside.","upnp_int_port":"Port of this module the router forwards to.","upnp_time":"Seconds between two renewals of the port forward at the router."};
 var XP = [
   { key: 'comm_low_x', sec: 'communication', into: 'comm_low', pg: 'app_config.html', cmd: AC, rows: [
     ['#', 'RS485 and Baudrate'],
@@ -49,7 +50,7 @@ function xrow(p, r) {
   else if (r[2] == 'sel') f = '<select id="' + id + '" onchange="xdep(\'' + p.key + '\')">' + r[3].map(function (x) { return '<option value="' + x[0] + '">' + x[1] + '</option>'; }).join('') + '</select>';
   else if (r[2] == 'area') f = '<textarea id="' + id + '" rows="3" maxlength="' + r[3][0] + '" style="width:100%"></textarea>';
   else f = '<input type="' + (r[2] == 'num' ? 'number' : 'text') + '" id="' + id + '"' + (r[2] == 'num' ? ' min="' + r[3][0] + '" max="' + r[3][1] + '"' : ' maxlength="' + r[3][0] + '"') + '>';
-  return '<div class="form-group" id="' + id + '_g"><div class="label">' + r[1] + '</div>' + f + (o.desc ? '<div class="field-desc">' + o.desc + '</div>' : '') + '</div>';
+  return '<div class="form-group" id="' + id + '_g"><div class="label">' + r[1] + '</div>' + f + ((o.desc || XD[r[0]]) ? '<div class="field-desc">' + (o.desc || XD[r[0]]) + '</div>' : '') + '</div>';
 }
 function xbuild(p) {
   var h = p.rows.map(function (r) { return xrow(p, r); }).join('');
@@ -113,14 +114,17 @@ async function xsave(p) {
 function dtmLoad() {
   return R('app_config.html').then(function (m) {
     var on = V(m, 'modbuspoll_en') == 'on', g = /g/.test((V(m, 'ModbusPoll_Time') || '').split(' ')[0]);
+    if ($('c_dbg')) $('c_dbg').value = /d/.test((V(m, 'ModbusPoll_Time') || '').split(' ')[0]) ? 'ON' : 'OFF';
     $('c_proto').value = !on ? 'TRANSPARENT' : g ? 'MODBUS_RTU_TCP' : 'APPLICATION';
+    if ($('q_c_proto')) $('q_c_proto').value = $('c_proto').value;
     togglePowerMeterVisibility();
   });
 }
 function dtmSave() {
   var v = $('c_proto').value;
   return R('app_config.html').then(function (m) {
-    var t = (V(m, 'ModbusPoll_Time') || '200').split(' '), head = t[0].replace(/g/g, '');
+    var t = (V(m, 'ModbusPoll_Time') || '200').split(' '), head = t[0].replace(/[gd]/g, '');
+    if ($('c_dbg') && $('c_dbg').value == 'ON') head += 'd';
     if (v == 'MODBUS_RTU_TCP') head += 'g';
     return S('app_config.html', AC, { modbuspoll_en: v == 'TRANSPARENT' ? 'off' : 'on', ModbusPoll_Time: [head].concat(t.slice(1)).join(' ') });
   });

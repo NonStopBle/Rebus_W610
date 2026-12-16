@@ -60,15 +60,15 @@ var BITS = [5, 6, 7, 8], PAR = [0, 2, 1];       // stock parity: 0 none, 1 odd, 
 
 // ---- network: STA from sta_config, AP from ap, mode from ephy_config ----
 function netGet() {
-  return Promise.all([R('sta_config.html'), R('ap.html'), R('ephy_config.html')]).then(function (a) {
-    var s = a[0], p = a[1], e = a[2], pw = V(s, 'S_EnTy_Pass_P3') || V(s, 'S_EnTy_Pass_P'), ap = V(p, 'AP_EnTy_Pass_P');
+  return Promise.all([R('sta_config.html'), R('ap.html'), R('ephy_config.html'), valsGet().catch(function () { return {}; })]).then(function (a) {
+    var s = a[0], p = a[1], e = a[2], cur = a[3].ip || '', pw = V(s, 'S_EnTy_Pass_P3') || V(s, 'S_EnTy_Pass_P'), ap = V(p, 'AP_EnTy_Pass_P');
     return ok({
       wifi_mode: V(s, 'apsta_en') == 'on' ? 3 : V(e, 'apcli_enable') == '0' ? 2 : 1,
       sta_ssid: V(s, 'ssid_name3') || V(s, 'ssid_name'), sta_bssid: V(s, 'apcli_bssid3') || V(s, 'apcli_bssid'),
       sta_security: SEC[V(s, 'S_SecurityMode3') || V(s, 'S_SecurityMode')] || 0,
-      sta_password_enc: pw, sta_has_password: !!pw,
-      sta_dhcp: V(s, 'WAN_TYPE') != '1', sta_ip: V(s, 'SWANIP'), sta_mask: V(s, 'SWANMSK'), sta_gw: V(s, 'SWANGW'), sta_dns: V(s, 'SWANDNS'),
-      ap_ssid: V(p, 'NK_ssid_name'), ap_security: SEC[V(p, 'AP_SecurityMode')] || 0, ap_password_enc: ap, ap_has_password: !!ap,
+      sta_password_enc: encryptPassword(pw), sta_has_password: !!pw,
+      sta_dhcp: V(s, 'WAN_TYPE') != '1', sta_ip: V(s, 'SWANIP'), cur_ip: cur, sta_mask: V(s, 'SWANMSK'), sta_gw: V(s, 'SWANGW'), sta_dns: V(s, 'SWANDNS'),
+      ap_ssid: V(p, 'NK_ssid_name'), ap_security: SEC[V(p, 'AP_SecurityMode')] || 0, ap_password_enc: encryptPassword(ap), ap_has_password: !!ap,
       ap_channel: +V(p, 'Frequency_name') || 6
     });
   });
@@ -92,10 +92,10 @@ function netSet(b) {
 
 // ---- LAN: the Ethernet port (ephy_config) and the LAN side of the module: IP, mask, DHCP server (ap) ----
 function ethGet() {
-  return Promise.all([R('ap.html'), R('ephy_config.html'), R('sta_config.html')]).then(function (a) {
+  return Promise.all([R('ap.html'), R('ephy_config.html'), R('sta_config.html'), valsGet().catch(function () { return {}; })]).then(function (a) {
     var p = a[0], e = a[1], s = a[2];
     return ok({ port: V(e, 'phy_en') != 'on' ? 'OFF' : V(e, 'phy_mode') == 'enable' ? 'WAN' : 'LAN', dhcp: V(p, 'dhcp_name') == '1', ip: V(p, 'LANIP'), mask: V(p, 'LANMSK'),
-      start: V(p, 'LAN_DHCPD_START'), end: V(p, 'LAN_DHCPD_END'), wifi_ip: V(s, 'SWANIP'), wifi_dhcp: V(s, 'WAN_TYPE') != '1' });
+      start: V(p, 'LAN_DHCPD_START'), end: V(p, 'LAN_DHCPD_END'), wifi_ip: a[3].ip || '', wifi_dhcp: V(s, 'WAN_TYPE') != '1' });
   });
 }
 function ethSet(b) {
@@ -108,7 +108,7 @@ async function loadEth() {
   var r = await api('/api/config/eth'); if (r.status != 200) return;
   var d = r.data, g = function (i, v) { if ($(i)) $(i).value = v; };
   g('e_status', location.hostname); $('e_status').style.color = 'var(--accent-color)';
-  g('e_wifi', (d.wifi_ip || '-') + (d.wifi_dhcp ? '  (DHCP, last stored)' : '  (static)'));
+  g('e_wifi', d.wifi_ip ? d.wifi_ip + (d.wifi_dhcp ? '  (DHCP)' : '  (static)') : 'not connected');
   g('e_bridge', d.port); g('e_dhcp', d.dhcp ? 'SERVER' : 'OFF'); g('e_ip', d.ip); g('e_mask', d.mask); g('e_gate', d.start); g('e_dns', d.end);
 }
 async function ethSave() {
@@ -159,16 +159,18 @@ function sockSet(b) {
 }
 
 // ---- Modbus polling: the switch and the job text are two stock settings (see docs/MODBUS.md) ----
-var JOBS_MAX = 200;                          // jobs in the board's table (src/jobs.h)
+var JOBS_MAX = 900;                          // jobs in the board's table (src/jobs.h)
 // text = "<ms>[s][t] slave,func,addr,count,type[,every[,value[,live]]];...  and  L<job>,<slave>[,every]  and  G<first>,<count>,<every>,<slave>,..."
 function jobsParse(text) {
-  var p = (text || '200').split(' '), d = parseInt(p[0]) || 200, J = (p[1] || '').split(';'), out = [], i, x, l, s, o;
+  var p = (text || '200').split(' '), d = parseInt(p[0]) || 200, J = (p[1] || '').split(';'), out = [], i, x, l, s, o, pv = [];
   for (i = 0; i < J.length; i++) {
     x = J[i].split(','); if (x.length < 2) continue;
+    if (x[0].charAt(0) != 'G' && x[0].charAt(0) != 'L') { for (var c = 0; c < 5; c++) if (c != 2) { if (x[c] === undefined || x[c] === '') x[c] = pv[c]; else pv[c] = x[c]; } }   // an empty slave, function, count or type is the one of the job before (src/modbus.c load)
     if (x[0].charAt(0) == 'G') {             // "Copy Registers From": G<first>,<count>,<every>,<slave>,...  the read jobs first .. first+count-1 again for each slave, keeping the source's register ids
       var f = +x[0].slice(1), n = +x[1], ev = x[2] ? x[2] * 10 : 0, q, k, u, sd;
-      for (q = 3; q < x.length; q++) {
-        u = +x[q]; if (!(u >= 1 && u <= 247) || !(f >= 0 && n >= 1 && f + n <= JOBS_MAX)) continue;
+      var us = []; for (q = 3; q < x.length; q++) { var rg = x[q].split('-'), a = +rg[0], z = rg.length > 1 ? +rg[1] : a; for (u = a; u <= z && u <= 247; u++) us.push(u); }
+      for (q = 0; q < us.length; q++) {
+        u = us[q]; if (!(u >= 1 && u <= 247) || !(f >= 0 && n >= 1 && f + n <= JOBS_MAX)) continue;
         var rs = []; for (k = f; k < f + n; k++) { o = out[k]; if (o && o.fc <= 4) rs.push(k); }
         sd = rs.length > 0 && out.length + rs.length <= JOBS_MAX;
         rs.forEach(function (k) { if (out[k].src != null || out[k].uid == u) sd = false; if (out.some(function (j) { return j.src == k && j.uid == u; })) sd = false; });
@@ -181,7 +183,7 @@ function jobsParse(text) {
     s = x[1] > 4;
     out.push({ uid: +x[0], fc: +x[1], addr: +x[2], qty: +x[3], type: +x[4], interval: s ? (x[5] && x[5] != '0' ? x[5] * 10 : d) : (x[5] ? x[5] * 10 : d), val: s ? x[6] : undefined });
   }
-  return { ms: d, single: /s/.test(p[0]), tr: /t/.test(p[0]), gw: /g/.test(p[0]), jobs: out };
+  return { ms: d, single: /s/.test(p[0]), tr: /t/.test(p[0]), gw: /g/.test(p[0]), blk: /b/.test(p[0]), dbg: /d/.test(p[0]), jobs: out };
 }
 function appGet() {
   return R('app_config.html').then(function (m) {
@@ -192,23 +194,36 @@ function appGet() {
 function appSet(b) {
   return S('app_config.html', ' Application Setting', { modbuspoll_en: b.polling ? 'on' : 'off' }).then(function (r) { return r ? ok({ effect: 'restart' }) : bad('save'); });
 }
-function jobsGet() { return R('app_config.html').then(function (m) { var t = jobsParse(V(m, 'ModbusPoll_Time')); window._jm = t.single ? 'SINGLE' : 'BATCH'; window._jg = t.gw; t.jobs.forEach(function (j, i) { j.id = i; }); return { status: 200, data: t.jobs }; }); }
+function jobsGet() { return R('app_config.html').then(function (m) { var t = jobsParse(V(m, 'ModbusPoll_Time')); window._jm = t.single ? 'SINGLE' : 'BATCH'; window._jg = t.gw; window._jb = t.blk; window._jd = t.dbg; var lv = document.getElementById('a_live'); if (lv) lv.value = t.blk ? 'BLOCKED' : 'ALLOWED'; t.jobs.forEach(function (j, i) { j.id = i; }); return { status: 200, data: t.jobs }; }); }
+function uidRuns(u) {                        // 2,3,4,5 -> "2-5" (runs of three or more), so 63 followers fit the 255 characters
+  var o = [], i = 0, j;
+  while (i < u.length) { j = i; while (j + 1 < u.length && u[j + 1] == u[j] + 1) j++; if (j - i >= 2) o.push(u[i] + '-' + u[j]); else for (var k = i; k <= j; k++) o.push(u[k]); i = j + 1; }
+  return o.join(',');
+}
 function jobsText(jobs, ms, single, tr, groups) {    // jobs: [{uid,fc,addr,qty,type,interval,val}]; groups: the G tokens of the devices that follow another device
-  var first = {}, o = jobs.map(function (j, i) {
-    var w = j.fc > 4, e = j.interval && j.interval != ms ? Math.round(j.interval / 10) : '', z = [j.uid, j.fc, j.addr, j.qty, w ? 5 : j.type, e], k = j.fc + '/' + j.addr + '/' + j.qty + '/' + j.type, s;
+  var first = {}, pv = [], o = jobs.map(function (j, i) {
+    var w = j.fc > 4, e = j.interval && j.interval != ms ? Math.round(j.interval / 10) : '', f = [j.uid, j.fc, j.addr, j.qty, w ? 5 : j.type], k = j.fc + '/' + j.addr + '/' + j.qty + '/' + j.type, s, z;
+    z = f.map(function (v, c) { return c != 2 && v == pv[c] ? '' : v; }).concat([e]);      // an empty slave, function, count or type repeats the job before (src/modbus.c load)
     if (w) z.push(j.val || 0);
     while (z[z.length - 1] === '') z.pop();
     z = z.join(',');
     if (!w) {                                // "Copy Registers From": the same registers of another slave is a link to the first job that has them (the engine's L<job>,<slave>[,every])
       s = first[k];
       if (s == null) first[k] = i;
-      else if (jobs[s].uid != j.uid) { var l = 'L' + s + ',' + j.uid + (e !== '' ? ',' + e : ''); if (l.length < z.length) z = l; }
+      else if (jobs[s].uid != j.uid) { var l = 'L' + s + ',' + j.uid + (e !== '' ? ',' + e : ''); if (l.length < z.length) return l; }
     }
+    pv = f;
     return z;
   });
-  return ms + (single ? 's' : '') + (tr ? 't' : '') + (window._jg ? 'g' : '') + (o.length ? ' ' + o.concat(groups || []).join(';') : '');
+  return ms + (single ? 's' : '') + (tr ? 't' : '') + (window._jg ? 'g' : '') + (window._jb ? 'b' : '') + (window._jd ? 'd' : '') + (o.length ? ' ' + o.concat(groups || []).join(';') : '');
 }
-function jobsSet(text, on) { return S('app_config.html', ' Application Setting', { modbuspoll_en: on ? 'on' : 'off', ModbusPoll_Time: text }).then(function (r) { return r ? ok({ effect: 'restart' }) : bad('save'); }); }
+// A job text saved while the engine runs is loaded by the engine within about a second (Live apply, src/modbus.c): "Active Now".
+// Turning polling on or off, or an engine that is not running, needs a restart.
+function jobsSet(text, on) {
+  return valsGet().then(function (o) { return o.run && on; }, function () { return false; }).then(function (live) {
+    return S('app_config.html', ' Application Setting', { modbuspoll_en: on ? 'on' : 'off', ModbusPoll_Time: text }).then(function (r) { return r ? ok({ effect: live ? 'live' : 'restart' }) : bad('save'); });
+  });
+}
 
 // ---- device ----
 function infoGet() {
@@ -237,7 +252,125 @@ async function api(path, method, body) {
   if (!f) return { status: 404, data: { ok: false } };
   try { return await f(body); } catch (e) { return bad(e); }
 }
-function decryptPassword(h) { return h; }
+var PASS_XOR_KEY = 'AEI_KEY_2025XYZ!';       // the Rebus files hold passwords as hex XOR this key (PASS_XOR_KEY in the Rebus firmware)
+function decryptPassword(h) { var o = '', i; if (!h || h.length % 2 || /[^0-9a-fA-F]/.test(h)) return h || ''; for (i = 0; i < h.length; i += 2) o += String.fromCharCode(parseInt(h.substr(i, 2), 16) ^ PASS_XOR_KEY.charCodeAt((i / 2) % PASS_XOR_KEY.length)); return o; }
+function encryptPassword(s) { var o = '', i, c; for (i = 0; i < (s || '').length; i++) { c = (s.charCodeAt(i) & 255) ^ PASS_XOR_KEY.charCodeAt(i % PASS_XOR_KEY.length); o += (c < 16 ? '0' : '') + c.toString(16); } return o; }
+
+// ---- Jobs and full-config export / import (same buttons and file formats as the Rebus page) ----
+function saveJson(name, obj) {
+  var a = document.createElement('a'), ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' }));
+  a.download = name + '_' + ts + '.json'; a.click(); URL.revokeObjectURL(a.href);
+}
+function readJsonFile(ev, st, then) {
+  var f = ev.target.files[0]; if (!f) return;
+  var r = new FileReader();
+  r.onload = function (e) { ev.target.value = ''; var o; try { o = JSON.parse(e.target.result); } catch (x) { showSaveStatus(st, 'err', 'Invalid JSON file'); return; } then(o); };
+  r.readAsText(f);
+}
+async function exportJobsOnly() {
+  showSaveStatus('status_app_modbus', 'saving', 'Exporting jobs...');
+  var res = await api('/api/config/jobs');
+  if (res.status !== 200 || !Array.isArray(res.data)) return showSaveStatus('status_app_modbus', 'err', 'Export Failed');
+  saveJson('rebus_modbus_jobs', { jobs: res.data });
+  showSaveStatus('status_app_modbus', 'ok', 'Jobs Exported');
+}
+// jobs: [{uid,fc,addr,qty,type,interval,val,id,src}] -> one job text. A job with src follows the registers of job src (Copy Registers From).
+// A file exported by the original Rebus firmware: a BATCH job holds its registers in sub[] and a job with linkedTo copies the registers of that job.
+function rebusJobs(jobs) {
+  if (!jobs.some(function (j) { return j.sub || j.linkedTo || j.batch != null; })) return jobs;
+  var out = [], ids = {}, fol = [];
+  jobs.forEach(function (j) {
+    if (j.active === false) return;
+    if (j.linkedTo && j.linkedTo != j.id) { fol.push(j); return; }
+    var mine = [];
+    (j.batch && Array.isArray(j.sub) ? j.sub.map(function (s) { return { fc: s.fc || j.fc, addr: s.off, qty: s.qty, type: s.type }; }) : [{ fc: j.fc, addr: j.addr != null ? j.addr : j.start, qty: j.qty, type: j.type, val: j.val }]).forEach(function (s) {
+      s.id = out.length; s.uid = j.uid; s.interval = j.interval; mine.push(s.id); out.push(s);
+    });
+    ids[j.id] = mine;
+  });
+  fol.forEach(function (j) {
+    (ids[j.linkedTo] || []).forEach(function (i) { if (out[i].fc <= 4) out.push({ id: out.length, uid: j.uid, fc: out[i].fc, addr: out[i].addr, qty: out[i].qty, type: out[i].type, interval: j.interval, src: i }); });
+  });
+  window._jm = jobs.some(function (j) { return j.batch; }) ? 'BATCH' : 'SINGLE';
+  return out;
+}
+function jobsImportText(jobs) {
+  jobs = rebusJobs(jobs);
+  var lead = [], map = {}, g = {}, groups = [], i, j, n = 0;
+  jobs.forEach(function (x, k) { if (x.src == null) { map[x.id != null ? x.id : k] = lead.length; lead.push({ uid: +x.uid || 1, fc: +x.fc || 3, addr: +x.addr || 0, qty: +x.qty || 1, type: x.type == null ? 9 : +x.type, interval: +x.interval || 1000, val: x.val }); } });
+  jobs.forEach(function (x) {
+    if (x.src == null) return;
+    var s = map[x.src]; if (s == null) throw new Error('a job follows job ' + x.src + ', which is not in the file');
+    for (i = s; i > 0 && lead[i - 1].uid == lead[s].uid; i--);
+    for (j = s; j + 1 < lead.length && lead[j + 1].uid == lead[s].uid; j++);
+    var iv = +x.interval || lead[s].interval, ev = iv == lead[s].interval ? '' : Math.max(1, Math.round(iv / 10)), k = i + '|' + ev, q = g[k];
+    if (!q) { q = g[k] = { first: i, n: j - i + 1, ev: ev, uids: [] }; groups.push(q); }
+    if (q.uids.indexOf(+x.uid) < 0) q.uids.push(+x.uid);
+  });
+  var ms = Math.max(10, parseInt($('a_interval').value) || 1000);   // the default interval of the page, as saveModbus does; one interval for every job replaces it
+  if (lead.length && lead.every(function (x) { return x.interval == lead[0].interval; })) ms = lead[0].interval;
+  groups.forEach(function (q) { q.uids.sort(function (a, b) { return a - b; }); n += q.uids.length * lead.slice(q.first, q.first + q.n).filter(function (x) { return x.fc <= 4; }).length; });
+  var pk = document.getElementById('a_package'), t = jobsText(lead, Math.max(10, ms), window._jm == 'SINGLE', pk && pk.value == 'TRANSPARENT', groups.map(function (q) { return 'G' + q.first + ',' + q.n + ',' + q.ev + ',' + uidRuns(q.uids); }));
+  if (t.length > JOBTEXT_MAX || lead.length + n > JOBS_MAX) throw new Error(t.length + ' of ' + JOBTEXT_MAX + ' characters, ' + (lead.length + n) + ' of ' + JOBS_MAX + ' jobs');
+  return t;
+}
+async function jobsImport(jobs, polling) {
+  var t = jobsImportText(jobs), res = await jobsSet(t, polling);
+  if (!res.data.ok) throw new Error('Modbus Jobs failed');
+  return res;
+}
+function loadJobsOnlyFile(ev) {
+  readJsonFile(ev, 'status_app_modbus', async function (o) {
+    var jobs = Array.isArray(o) ? o : Array.isArray(o.jobs) ? o.jobs : null;
+    if (!jobs) return showSaveStatus('status_app_modbus', 'err', 'No "jobs" section found in file');
+    if (!confirm('This will OVERWRITE all current Modbus Polling jobs on this device with ' + jobs.length + ' job(s) from the file. Continue?')) return;
+    showSaveStatus('status_app_modbus', 'saving', 'Importing jobs...');
+    try { var r = await jobsImport(jobs, !$('a_polling') || $('a_polling').value == 'YES'); showSaveStatus('status_app_modbus', 'ok', 'Jobs Imported', r.data.effect); await loadJobs(); }
+    catch (e) { showSaveStatus('status_app_modbus', 'err', 'Import Failed: ' + e.message); }
+  });
+}
+async function fetchFullConfig() {
+  var r = await Promise.all(['network', 'uart', 'socket', 'app'].map(function (k) { return api('/api/config/' + k); }).concat([api('/api/device/info'), api('/api/config/jobs')]));
+  if (r.some(function (x) { return x.status !== 200; })) throw new Error('read failed');
+  return { _version: '1.1', _export_time: new Date().toISOString(), interface: 'WIFI', network: r[0].data, uart: r[1].data, socket: r[2].data, app: r[3].data, device: { device_name: r[4].data.device_name || '', interface: 'WIFI' }, jobs: r[5].data };
+}
+async function loadFullConfigToEditor() {
+  showSaveStatus('status_full_config', 'saving', 'Loading...');
+  try { $('full_config_json').value = JSON.stringify(await fetchFullConfig(), null, 2); setFullConfigApplyEnabled(false); showSaveStatus('status_full_config', 'ok', 'Loaded'); }
+  catch (e) { showSaveStatus('status_full_config', 'err', 'Load Failed'); }
+}
+async function exportFullConfig() {
+  showSaveStatus('status_full_config', 'saving', 'Exporting...');
+  try { var c = await fetchFullConfig(); $('full_config_json').value = JSON.stringify(c, null, 2); saveJson('rebus_config', c); showSaveStatus('status_full_config', 'ok', 'Exported'); }
+  catch (e) { showSaveStatus('status_full_config', 'err', 'Export Failed'); }
+}
+function setFullConfigApplyEnabled(on) { var b = $('full_config_apply_btn'); if (!b) return; b.disabled = !on; b.style.opacity = on ? '1' : '0.4'; b.style.cursor = on ? 'pointer' : 'not-allowed'; }
+function toggleFullConfigEdit(on) { var t = $('full_config_json'); t.readOnly = !on; t.style.cursor = on ? 'text' : 'default'; if (!on) setFullConfigApplyEnabled(false); }
+function loadFullConfigFile(ev) {
+  readJsonFile(ev, 'status_full_config', function (o) { $('full_config_json').value = JSON.stringify(o, null, 2); setFullConfigApplyEnabled(true); showSaveStatus('status_full_config', 'ok', 'File loaded - click APPLY to push to device'); });
+}
+function copyFullConfig() { var t = $('full_config_json'); if (t && t.value) navigator.clipboard.writeText(t.value); }
+async function applyFullConfig() {
+  var t = $('full_config_json'), c, step = async function (name, path, body) { var r = await api(path, 'POST', body); if (r.status < 200 || r.status >= 300 || (r.data && r.data.ok === false)) throw new Error(name + ' failed'); };
+  if (!t || !t.value.trim()) return;
+  if (!confirm('CRITICAL: This will OVERWRITE ALL current settings on this device. The device will restart to apply changes. Continue?')) return;
+  showSaveStatus('status_full_config', 'saving', 'Importing...');
+  try {
+    c = JSON.parse(t.value);
+    ['network', 'uart', 'socket', 'app', 'jobs'].forEach(function (k) { if (!c[k]) throw new Error('Missing required config section: "' + k + '"'); });
+    var net = Object.assign({}, c.network); if (net.sta_password_enc) net.sta_password = decryptPassword(net.sta_password_enc); if (net.ap_password_enc) net.ap_password = decryptPassword(net.ap_password_enc);
+    showSaveStatus('status_full_config', 'saving', 'Importing... (network)'); await step('Network', '/api/config/network', net);
+    showSaveStatus('status_full_config', 'saving', 'Importing... (UART)'); await step('UART', '/api/config/uart', c.uart);
+    showSaveStatus('status_full_config', 'saving', 'Importing... (socket)'); await step('Socket', '/api/config/socket', c.socket);
+    showSaveStatus('status_full_config', 'saving', 'Importing... (app)'); await step('App', '/api/config/app', c.app);
+    if (c.device) { showSaveStatus('status_full_config', 'saving', 'Importing... (device)'); await step('Device Info', '/api/device/info', { device_name: c.device.device_name || '' }); }
+    showSaveStatus('status_full_config', 'saving', 'Importing... (jobs)'); await jobsImport(c.jobs, c.app.polling !== false);
+    showSaveStatus('status_full_config', 'ok', 'Import Success - Restarting...', 'restart');
+    await api('/api/device/reboot', 'POST', {});
+    setTimeout(function () { location.reload(); }, 12000);
+  } catch (e) { showSaveStatus('status_full_config', 'err', 'Import Failed: ' + e.message); }
+}
 
 // ---- Modbus cards -> one job text (replaces the per-job upload of the original page) ----
 var JOBTEXT_MAX = 255;                       // characters of the saved job text: the stock M2M_MODPOLLT keeps 255 (measured on the board 2026-12-16: 255 stored, 256 refused; docs/MODBUS.md)
@@ -272,7 +405,8 @@ async function saveModbus() {
     g.uids.push(f.uid); extra += rg.reads;
   });
   if (jobs.length && jobs.every(function (j) { return j.interval == jobs[0].interval; })) ms = jobs[0].interval;   // every job has the same interval: it is the default, so no job repeats it (4 characters a job of the 255)
-  var pk = document.getElementById('a_package'), t = err ? '' : jobsText(jobs, ms || 1000, single, pk && pk.value == 'TRANSPARENT', groups.map(function (g) { return 'G' + g.first + ',' + g.n + ',' + g.ev + ',' + g.uids.join(','); })), bd = document.getElementById('a_polling'), res;
+  var lv = document.getElementById('a_live'); if (lv) window._jb = lv.value == 'BLOCKED';
+  var pk = document.getElementById('a_package'), t = err ? '' : jobsText(jobs, ms || 1000, single, pk && pk.value == 'TRANSPARENT', groups.map(function (g) { return 'G' + g.first + ',' + g.n + ',' + g.ev + ',' + uidRuns(g.uids); })), bd = document.getElementById('a_polling'), res;
   if (err) res = { data: { ok: false } }, showSaveStatus('status_app_modbus', 'err', err);
   else if (t.length > JOBTEXT_MAX || jobs.length + extra > JOBS_MAX) res = { data: { ok: false } }, showSaveStatus('status_app_modbus', 'err', t.length + ' of ' + JOBTEXT_MAX + ' characters, ' + (jobs.length + extra) + ' of ' + JOBS_MAX + ' jobs');
   else {
@@ -327,16 +461,20 @@ function updateMqttDeviceDropdowns() { }
 // ---- engine values and Power Meter reset: /EN/vals.html (handler in the flash code, reads the engine's RAM; see src/uipage.c) ----
 // lines: E (engine not running) | R,seq,unit,result | J,id,unit,type,ok,hex (value bytes little-endian; id = job index + 1)
 function valsParse(t) {
-  var o = { run: true, jobs: [], r: null, peers: [] };
+  var o = { run: true, jobs: [], r: null, peers: [], conns: [] };
   t.split('\n').forEach(function (l) {
     var x = l.split(',');
     if (l == 'E') o.run = false;
     else if (x[0] == 'M') o.mac = x[1].replace(/(..)(?!$)/g, '$1:').toUpperCase();
+    else if (x[0] == 'I') o.ip = x[1];
     else if (x[0] == 'V') o.fw = x[1];
+    else if (x[0] == 'U') o.up = +x[1];
+    else if (l == 'P') o.pend = true;               // the saved job text is not the one the engine runs
     else if (x[0] == 'D') {                      // a Discovery peer: age, then name|mac|fw|lat|lon|port|ip (the peer's beacon)
       var f = x.slice(2).join(',').split('|');
       if (f.length > 6) o.peers.push({ age: +x[1], name: f[0], mac: (f[1] || '').replace(/(..)(?!$)/g, '$1:').toUpperCase(), fw: f[2], lat: +f[3] || 0, lon: +f[4] || 0, port: +f[5] || 80, ip: f[6] });
     }
+    else if (x[0] == 'C' && x.length > 7) o.conns.push({ kind: x[1], fd: +x[2], ip: x[3] == '0' ? '' : x[3], port: +x[4], rx: +x[5], tx: +x[6], age: +x[7] });   // Connection Monitor (conmon.js)
     else if (x[0] == 'R') o.r = { seq: +x[1], unit: +x[2], res: +x[3] };
     else if (x[0] == 'J' && x.length > 5) o.jobs.push({ id: +x[1], unit: +x[2], type: +x[3], ok: x[4] == '1', hex: x[5] });
   });
@@ -371,6 +509,7 @@ function loadVals() {
         if (v) v.value = j.ok ? valDecode(j.type, j.hex) : '--';
       });
     });
+    if (o.pend) { setRestartPending(true, true); if (m) m.textContent = 'Saved job text is not running yet: restart needed'; return; }
     if (m) m.textContent = 'Updated ' + new Date().toLocaleTimeString();
   }, function () { if (m) m.textContent = 'Could not read the values'; }).then(function () { _lvBusy = 0; });
 }

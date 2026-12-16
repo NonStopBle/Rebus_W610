@@ -61,7 +61,7 @@ int main(void)
     int p0 = job_add(t, 1, 3, 100, 2, 50, FLOAT32), p1 = job_add(t, 1, 3, 102, 2, 50, UINT32), p2 = job_add(t, 1, 3, 105, 1, 50, UINT16);
     int q0 = job_add(t, 2, 3, 100, 2, 50, FLOAT32), q1 = job_add(t, 1, 4, 100, 2, 50, FLOAT32), q2 = job_add(t, 1, 3, 400, 2, 50, FLOAT32);
     int q3 = job_add(t, 1, 3, 90, 2, 50, UINT32);
-    u8 idx[JOBS_MAX]; u16 s, c;
+    u16 idx[GROUP_MAX]; u16 s, c;
     int g = job_group(t, p0, 7, idx, &s, &c, 1);
     assert(g == 4 && s == 90 && c == 16 && t[p0].due == 57 && t[p1].due == 57 && t[p2].due == 57 && t[q3].due == 57);
     assert(t[q0].due == 0 && t[q1].due == 0 && t[q2].due == 0);

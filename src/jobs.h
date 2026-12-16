@@ -6,7 +6,8 @@
 typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32;
 #endif
 #endif
-#define JOBS_MAX 200          /* 14 meters x 14 registers fit; the table is 28 bytes a job (5.6 KB), the packet 12 bytes a job */
+#define JOBS_MAX 900          /* 64 devices x 14 registers fit; the table is 28 bytes a job (25 KB), the packet 12 bytes a job */
+#define GROUP_MAX 256         /* members of one merged read (idx of job_group) */
 #ifndef MAX_SPAN
 #define MAX_SPAN 125          /* registers in one read request (Modbus limit) */
 #endif
@@ -17,7 +18,7 @@ enum { E_OK, E_SHORT, E_CRC, E_EXC, E_MISMATCH };
 
 /* One value to read: slave, function (1-4), address, register count, type, interval in ticks.
  * val holds the last value as the host stores it (little-endian), the same bytes USR sends. */
-struct mjob { u8 used, slave, func, dtype, ok, live, src; u16 addr, count; u32 interval, due; u8 val[8]; };
+struct mjob { u8 used, slave, func, dtype, ok, live; u16 src, addr, count; u32 interval, due; u8 val[8]; };
 /* func 1-4 read; 5, 6, 15, 16 write (val holds the 32-bit value to write, little-endian, never sent in the packet).
  * live: the value is sent in its own packet as soon as it is read, not in the aggregated one.
  * src: 0 = the job has its own register id (index + 1); n = it follows job n - 1 ("Copy Registers From", job_copy_dev), which gives the
@@ -147,13 +148,14 @@ static int mb_reply(u8 slave, u8 func, u16 count, const u8 *r, int len, const u8
  * has the same slave and function (1-4), and fits in one read (gap <= MAX_GAP, span <= MAX_SPAN). Reschedules them.
  * A write, or any job with batch 0 (SINGLE mode), is a request of its own.
  * idx gets the members; returns their number, *start and *count describe the merged read. */
-static int job_group(struct mjob *t, int i, u32 now, u8 *idx, u16 *start, u16 *count, int batch)
+static int job_group(struct mjob *t, int i, u32 now, u16 *idx, u16 *start, u16 *count, int batch)
 {
     int n = 0; u32 lo = t[i].addr, hi = t[i].addr + t[i].count;
     idx[n++] = i;
     for (int again = batch && IS_READ(t[i].func); again;) {
         again = 0;
         for (int k = 0; k < JOBS_MAX; k++) {
+            if (n >= GROUP_MAX) break;
             if (k == i || !t[k].used || t[k].slave != t[i].slave || t[k].func != t[i].func) continue;
             if ((int)(now - t[k].due) < 0) continue;
             int in = 0; for (int m = 0; m < n; m++) if (idx[m] == k) in = 1;

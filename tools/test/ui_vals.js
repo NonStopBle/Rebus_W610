@@ -31,5 +31,5 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     $('pm_unit').value = '300'; await w.pmReset(); assert(/1-247/.test($('pm_msg').textContent));
     await w.loadDeviceInfo(); assert.strictEqual(w.document.getElementById('d_mac').value, '9C:A5:25:D4:80:D1', 'MAC from vals.html: ' + w.document.getElementById('d_mac').value);
     console.log('ui_vals OK');
-  } catch (e) { console.error(e); process.exitCode = 1; } finally { fb.kill(); }
+  } catch (e) { console.error(e); process.exitCode = 1; } finally { fb.kill(); setTimeout(() => process.exit(process.exitCode || 0), 100); }
 })();

@@ -39,7 +39,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     // Copy Registers From: a repeated job of another slave is saved as a link and reads back as the same jobs
     const J = (uid, addr, iv) => ({ uid, fc: 3, addr, qty: 2, type: 9, interval: iv || 1000 }), jobs = [J(1, 100), J(1, 102), J(2, 100), J(2, 102), J(3, 100, 500), J(1, 100)];
     const t = w.jobsText(jobs, 1000, false, false); console.log(t);
-    assert.strictEqual(t, '1000 1,3,100,2,9;1,3,102,2,9;L0,2;L1,2;L0,3,50;1,3,100,2,9');
+    assert.strictEqual(t, '1000 1,3,100,2,9;,,102;L0,2;L1,2;L0,3,50;,,100');
     const back = w.jobsParse(t).jobs; assert.strictEqual(back.length, 6); assert.strictEqual(JSON.stringify(back.map(j => [j.uid, j.addr, j.interval])), JSON.stringify(jobs.map(j => [j.uid, j.addr, j.interval])));
     // Wi-Fi scan: the MAC has colons, a dummy row is dropped (rows as the real board prints them)
     const row = (n, m, ch, au) => `<tr> <td><input type=radio name=selectedSSID  value="${n}" onClick="selectedSSIDChange(this.value,'${m}','Infrastructure',${ch},'AES','${au}')"></td> <td>${n}</td> <td>a2:56:2c:8e:9a:91</td> <td>100</td> <td>${ch}</td> <td>AES</td> <td>${au}</td> <td>In</td></tr>`;
@@ -49,5 +49,5 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.strictEqual(w.ssidText('0x6950686F6E6520E0B882E0B8ADE0'), 'iPhone \u0e02\u0e2d', 'hex SSID of the stock survey shown as text');
     assert.strictEqual(w.ssidText('SNC_IoT'), 'SNC_IoT');
     console.log('ui_extras OK');
-  } catch (e) { console.error(e); process.exitCode = 1; } finally { fb.kill(); }
+  } catch (e) { console.error(e); process.exitCode = 1; } finally { fb.kill(); setTimeout(() => process.exit(process.exitCode || 0), 100); }
 })();

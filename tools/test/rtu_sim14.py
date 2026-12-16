@@ -52,12 +52,12 @@ def answer(mem, f, log=None):
     return bytes([s, fn | 0x80, 1])
 if __name__ == '__main__':
     port = sys.argv[1] if len(sys.argv) > 1 else '/dev/ttyUSB0'
-    ser = serial.Serial(port, int(sys.argv[2]) if len(sys.argv) > 2 else 115200, timeout=0.02)
+    ser = serial.Serial(port, int(sys.argv[2]) if len(sys.argv) > 2 else 115200, timeout=0.002)
     log = open(sys.argv[3] if len(sys.argv) > 3 else 'rtu_sim14.log', 'a', buffering=1)
     mem = fresh(); buf, n, bad, t, per = b'', 0, 0, time.time(), {}
     log.write(time.strftime('%H:%M:%S') + ' slaves 1-%d ready, %d registers each\n' % (SLAVES, REGS))
     while True:
-        buf += ser.read(512)
+        buf += ser.read(ser.in_waiting or 1)
         while buf:
             k = want(buf)
             if k == 0: break

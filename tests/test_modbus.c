@@ -20,12 +20,14 @@ static int nreq, nsent; static u8 sent[4][400]; static int sentlen[4];
 static u16 regs[3][64]; static int silent_slave = 99, corrupt, nwrite, reads, maxspan; static u8 lastw[40]; static int lastwn;
 static u16 crc16(const u8 *p, int n) { u16 c = 0xffff; while (n--) { c ^= *p++; for (int i = 0; i < 8; i++) c = c & 1 ? c >> 1 ^ 0xa001 : c >> 1; } return c; }
 static char rm_val[16] = "0"; static u32 rm_at; static const char *rm_new = "";
+static const char *jobs_cfg = "100 1,3,0,1,5,1;1,3,2,2,9,10;2,4,10,4,3,5;L2,3;1,1,3,1,4,10";
+static u32 cfg_at; static const char *cfg_new = ""; static int lastslv;
 static u32 gw_at; static u8 gw_req[16]; static int gw_n; static void gw_write(u32, const u8 *, int);
-static void thread_delay(u32 t, u32 h) { ticks += t; if (gw_at && ticks == gw_at) gw_write(uart, gw_req, gw_n); if (rm_at && ticks == rm_at) strcpy(rm_val, rm_new); if (ticks > limit) longjmp(out, 1); }
+static void thread_delay(u32 t, u32 h) { ticks += t; if (gw_at && ticks == gw_at) gw_write(uart, gw_req, gw_n); if (rm_at && ticks == rm_at) strcpy(rm_val, rm_new); if (cfg_at && ticks == cfg_at) jobs_cfg = cfg_new; if (ticks > limit) longjmp(out, 1); }
 static void mutex_lock(void *m) {} static void mutex_unlock(void *m) {}
 static void uart_write(u32 h, const u8 *p, int n)
 {
-    nreq++; assert(crc16(p, n) == 0);
+    nreq++; assert(crc16(p, n) == 0); lastslv = p[0];
     if (p[1] == 5 || p[1] == 6 || p[1] == 15 || p[1] == 16) { nwrite++; memcpy(lastw, p, n); lastwn = n; } else { assert(n == 8); reads++; if ((p[4] << 8 | p[5]) > maxspan) maxspan = p[4] << 8 | p[5]; }
     int s = p[0], a = p[2] << 8 | p[3], c = p[4] << 8 | p[5];
     if (s == silent_slave || s < 1 || s > 3) return;
@@ -39,7 +41,6 @@ static void uart_write(u32 h, const u8 *p, int n)
     for (int i = 0; i < k; i++) ((u8 *)rxb)[16 + (rxb[1]++ & 127)] = r[i];   /* what stub_rx does */
 }
 static const char *ip_cfg = "1.0.1.1";
-static const char *jobs_cfg = "100 1,3,0,1,5,1;1,3,2,2,9,10;2,4,10,4,3,5;L2,3;1,1,3,1,4,10";
 static void cfg_get(const char *k, char *v) { if (!strcmp(k, "SYS_RM_PORT")) strcpy(v, rm_val); else if (!strcmp(k, "SYS_RM_IP")) strcpy(v, ip_cfg); else if (!strcmp(k, "M2M_NET2_PORT")) strcpy(v, "0"); else { assert(!strcmp(k, "M2M_MODPOLLT")); strcpy(v, jobs_cfg); } }
 static u32 fw_time(u32 *x) { return 1700000000; }
 static void *fw_malloc(u32 n) { return mmap(0, (n + 15) & ~15u, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0); }   /* below 4 GB: the engine keeps pointers in 32-bit words */
@@ -73,6 +74,25 @@ int main(void)
     assert(p[33] == UINT16 && p[34] == 3 && p[35] == 1 && p[36] == 0 && p[37] == 0xd0 && p[38] == 0x07);              /* slave 3 likewise: 2000 */
     jobs_cfg = "100 1,3,0,1,5,1;G0,1,,1,2;G0,1,5,0,300;G9,1,,2;G0,1,,2"; run(400);                                    /* same unit as the source, a bad slave id, a bad range: skipped; the last G is fine */
     assert(nsent >= 1 && (sent[0][3] | sent[0][4] << 8) == 6 + 6);                                                      /* two jobs: the source and slave 2 */
+    {   /* 64 devices x 14 registers: one source device and "2-64" followers (896 jobs, text under the 255 characters of the stock setting) */
+        static char big[300]; static struct mjob tb[JOBS_MAX]; char *q = big;
+        for (int i = 0; i < 14; i++) q += sprintf(q, "%s1,3,%d,1,5", i ? ";" : "", i);
+        q += sprintf(q, ";G0,14,,2-64"); assert(strlen(big) < 255);
+        load(tb, big, 100);
+        int n = 0, ok = 1; for (int i = 0; i < JOBS_MAX; i++) n += tb[i].used;
+        for (int i = 14; i < 14 + 63 * 14; i++) ok &= tb[i].used && tb[i].slave == 2 + (i - 14) / 14 && tb[i].src == (i - 14) % 14 + 1;
+        assert(n == 896 && ok);
+        memset(tb, 0, sizeof tb); load(tb, "1,3,0,1,5;G0,1,,2-4,9,11-12", 100);
+        n = 0; for (int i = 0; i < JOBS_MAX; i++) n += tb[i].used;
+        assert(n == 7 && tb[3].slave == 4 && tb[4].slave == 9 && tb[5].slave == 11 && tb[6].slave == 12);
+        /* an empty slave, function, count or type repeats the job before */
+        memset(tb, 0, sizeof tb); load(tb, "13,3,3203,4,7;,,3059,2,9;,,3083,;4,,10;,6,5,,,,9", 100);
+        assert(tb[0].slave == 13 && tb[0].func == 3 && tb[0].count == 4 && tb[0].dtype == 7);
+        assert(tb[1].slave == 13 && tb[1].func == 3 && tb[1].addr == 3059 && tb[1].count == 2 && tb[1].dtype == 9);
+        assert(tb[2].slave == 13 && tb[2].addr == 3083 && tb[2].count == 2 && tb[2].dtype == 9);
+        assert(tb[3].slave == 4 && tb[3].func == 3 && tb[3].addr == 10 && tb[3].count == 2 && tb[3].dtype == 9);
+        assert(tb[4].slave == 4 && tb[4].func == 6 && tb[4].addr == 5 && tb[4].count == 1);
+    }
     /* no jobs saved: nothing is polled and the serial data keeps going to the network (the tap stays off) */
     jobs_cfg = "200"; run(20); assert(nreq == 0 && nsent == 0 && rxb[0] == 0);
     jobs_cfg = ";;x,,;L9,2;9,9,9"; run(20); assert(nreq == 0 && rxb[0] == 0);              /* only wrong jobs */
@@ -99,6 +119,11 @@ int main(void)
     jobs_cfg = "100s 1,3,0,1,5,1;1,3,1,1,5,1;1,3,2,1,5,1"; run(60); assert(maxspan == 1 && reads >= 3 && nsent >= 1);
     /* Transparent Package: every valid reply goes to the network as it came, no aggregated packet */
     jobs_cfg = "100t 1,3,0,2,5,10"; run(60); assert(nsent >= 2 && sentlen[0] == 9 && sent[0][0] == 1 && sent[0][1] == 3 && sent[0][2] == 4 && crc16(sent[0], 9) == 0);
+    /* Live apply: a changed job text is loaded within about a second; 'b' blocks it and the page gets the P line (pend) */
+    jobs_cfg = "100 1,3,0,1,5,1"; cfg_at = 100; cfg_new = "100 2,3,0,1,5,1"; run(400); cfg_at = 0; assert(lastslv == 2 && !((struct gw *)(unsigned long)rxb[2])->pend);
+    jobs_cfg = "100b 1,3,0,1,5,1"; cfg_at = 100; cfg_new = "100b 2,3,0,1,5,1"; run(400); cfg_at = 0; assert(lastslv == 1 && ((struct gw *)(unsigned long)rxb[2])->pend);
+    jobs_cfg = "100 1,3,0,1,5,1"; cfg_at = 100; cfg_new = "100b 2,3,0,1,5,1"; run(400); cfg_at = 0; assert(lastslv == 1 && ((struct gw *)(unsigned long)rxb[2])->pend);
+    jobs_cfg = "100 1,3,0,1,5,1"; cfg_at = 100; cfg_new = "100 1,3,0,1,5,1;2,3,0,1,5,1"; run(400); cfg_at = 0; assert(lastslv == 2 || lastslv == 1);
     /* Live: the live job is sent at once in its own packet, the other in the aggregated one */
     jobs_cfg = "100 1,3,0,1,5,5,,1;1,3,50,1,5,20"; run(100); assert(nsent >= 3 && sent[0][3] == 6 && sent[0][5] == UINT16);
     /* Power Meter reset: the trigger key changes to seq << 8 | unit while the engine runs (a value present at the start does nothing) */

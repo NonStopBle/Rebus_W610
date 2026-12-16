@@ -43,6 +43,11 @@ for at_ in (0x800b8d00, 0x800b8908):
     put(at_, 0x0c000000 | (0x800bd3d0 >> 2 & 0x3ffffff), 0x0c000000 | (sym['stub_batx'] >> 2 & 0x3ffffff))
 # action frames go through flash first, to answer SA Query (PMF)
 put(0x80028c38, 0x0c005e16, 0x0c000000 | (sym['stub_disc'] >> 2 & 0x3ffffff))      # Socket B: Discovery datagrams
+# Connection Monitor (src/conmon.c): the first two instructions of six stock functions become "j stub_disc" and "lui t8,0xC4C0|id" (cm_dispatch in modbus_entry.S)
+for id_, at_, w0, w1 in ((1, 0x80017504, 0x27bdfff8, 0x00003821), (2, 0x80017560, 0x27bdffe8, 0xafb20010), (3, 0x80017618, 0x27bdffe8, 0xafb3000c),
+                         (4, 0x80017798, 0x27bdffe8, 0xafb3000c), (5, 0x80017858, 0x27bdff90, 0x24020020), (6, 0x80029ba0, 0x27bdffe0, 0xafb50018)):
+    put(at_, w0, 0x08000000 | (sym['stub_disc'] >> 2 & 0x3ffffff))
+    put(at_ + 4, w1, 0x3c180000 | 0xc4c0 | id_)
 put(0x801e2650, 0x8009c704, 0x9c118800 + 52)
 # and deauth/disassoc, so that unprotected ones are checked first
 put(0x801e2644, 0x8009c744, 0x9c118800 + 60)
@@ -109,11 +114,17 @@ print('part 1 spare', n1 - len(mid), 'panel bytes', len(mb), 'part 2 spare', n2 
 assert len(rest) <= n2, 'page part 2 too long'
 edited = head1 + mid + b' ' * (n1 - len(mid)) + tail + rest + b' ' * (n2 - len(rest))
 assert len(edited) == len(page) and edited[:378] == page[:378] and edited[23281 - 11:23281] == b'var slanV="'
+REDIR = b"<script>location.replace('/')</script>"
+def redir(e, name):          # a browser that opens a stock page goes back to the UI; same length (the <link> tag is overwritten), a fetch or curl never runs it
+    k = re.search(rb'<link[^>]*>', e); assert k and k.end() - k.start() >= len(REDIR), name
+    print('redirect in', name)
+    return e[:k.start()] + REDIR.ljust(k.end() - k.start()) + e[k.end():]
 def pk(data):
     pr = new[at]; d_ = struct.unpack('<I', new[at+1:at+5])[0]
     c_ = bytearray(lzma.compress(data, format=lzma.FORMAT_ALONE, filters=[{'id': lzma.FILTER_LZMA1, 'preset': 9 | lzma.PRESET_EXTREME, 'dict_size': d_, 'lc': pr % 9, 'lp': pr // 9 % 5, 'pb': pr // 45}]))
     c_[5:13] = struct.pack('<Q', len(data))
     return bytes(c_)
+edited = redir(edited, 'app_config.html')
 prop = new[at]; ds = struct.unpack('<I', new[at+1:at+5])[0]
 pc = bytearray(lzma.compress(edited, format=lzma.FORMAT_ALONE, filters=[{'id': lzma.FILTER_LZMA1, 'preset': 9 | lzma.PRESET_EXTREME, 'dict_size': ds, 'lc': prop % 9, 'lp': prop // 9 % 5, 'pb': prop // 45}]))
 pc[5:13] = struct.pack('<Q', len(edited))
@@ -223,7 +234,19 @@ def sta(p):
     out += trim(p[start:])
     assert len(out) <= n
     assert [m.start() for m in re.finditer(mark, out)] == was
-    return out + b' ' * (n - len(out))
+    # The single-page UI only reads the addCfg lines the server writes at offset 386 and saves through do_cmd, so the stock
+    # page is cut to data only (2026-12-16): head up to the addCfg insert, then a comment that holds nothing but the four
+    # 'var slanV=""' spots the server fills at fixed offsets. Everything else is spaces (the LZMA drops them); length unchanged.
+    INS = orig.index(b'<SCRIPT language=JavaScript>') + len(b'<SCRIPT language=JavaScript>') + 6 * 2 + 0
+    res = bytearray(b' ' * n)
+    res[:INS] = orig[:INS]
+    tail = b"</SCRIPT><script>location.replace('/')</script><!--"
+    res[INS:INS + len(tail)] = tail
+    assert INS + len(tail) < was[0]
+    for w in was: res[w:w + 12] = b'var slanV=""'
+    res[was[-1] + 12:was[-1] + 15] = b'-->'
+    assert INS == 386, INS
+    return bytes(res)
 z = lzma.LZMADecompressor(format=lzma.FORMAT_ALONE); p2 = z.decompress(new[AT2:AT2+400000], max_length=4000000)
 slot2 = len(new[AT2:AT2+400000]) - len(z.unused_data)
 e2 = sta(p2)
@@ -269,7 +292,7 @@ def quick(p):
 z = lzma.LZMADecompressor(format=lzma.FORMAT_ALONE); p3 = z.decompress(new[AT3:AT3+400000], max_length=4000000)
 assert z.eof
 slot3 = len(new[AT3:AT3+400000]) - len(z.unused_data)
-e3 = quick(p3)
+e3 = redir(quick(p3), 'fast.html')
 pr = new[AT3]; ds3 = struct.unpack('<I', new[AT3+1:AT3+5])[0]
 c3 = bytearray(lzma.compress(e3, format=lzma.FORMAT_ALONE, filters=[{'id': lzma.FILTER_LZMA1, 'preset': 9 | lzma.PRESET_EXTREME, 'dict_size': ds3, 'lc': pr % 9, 'lp': pr // 9 % 5, 'pb': pr // 45}]))
 c3[5:13] = struct.pack('<Q', len(e3))
@@ -282,6 +305,13 @@ print('quick page spare bytes', slot3 - len(c3), 'slot', slot3)
 def blank(m): return re.sub(rb'[^\r\n]', b' ', m[0])
 saved = count = zh_n = 0
 ZH = {0x1f2c68, 0x1f33ef, 0x1f44b6, 0x1f562b, 0x1f7327, 0x1f7a64, 0x1f9818, 0x1faa2d, 0x1fb59b, 0x1fc479, 0x1fde10, 0x1ff1fe, 0x1ff721, 0x2002a1}
+# Stock test and frame pages the single-page UI never loads (checked 2026-12-16 against the page names in w610.js / extras.js / disc.js): blanked the same way.
+# Kept on purpose: app_config, sta_config, management, ephy_config, ap, site_survey*, restart, load_factory, httpd_client, do_cmd*, fast, update_firmware, uboot, set_lang_*.
+BL = {0x200a7f, 0x200b07, 0x200b90, 0x20d656, 0x212e14, 0x20be98, 0x209278, 0x2124e5, 0x20ceb1, 0x214b85, 0x2141e1, 0x21530d, 0x2157b3, 0x20dac6, 0x211fce, 0x21210e}
+bl_n = 0
+redir_n = 0
+REDIR = b"<script>location.replace('/')</script>"
+NOREDIR = {UT}
 pages = [(UT, uslot)]
 for m in list(re.finditer(rb'\x5d\x00\x00', new)):
     o = m.start()
@@ -291,16 +321,21 @@ for m in list(re.finditer(rb'\x5d\x00\x00', new)):
     except lzma.LZMAError: continue
     if not z.eof or len(p) < 40 or b'<' not in p: continue
     size = len(new[o:o+400000]) - len(z.unused_data)
-    if o in ZH:          # Chinese page set (not used by the English UI): blank to spaces, the outer compression drops it
+    if o in ZH or o in BL:          # Chinese page set (not used by the English UI): blank to spaces, the outer compression drops it
         e = b' ' * len(p)
         pr = new[o]; d_ = struct.unpack('<I', new[o+1:o+5])[0]
         c_ = bytearray(lzma.compress(e, format=lzma.FORMAT_ALONE, filters=[{'id': lzma.FILTER_LZMA1, 'preset': 9 | lzma.PRESET_EXTREME, 'dict_size': d_, 'lc': pr % 9, 'lp': pr // 9 % 5, 'pb': pr // 45}]))
         if new[o+5:o+13] != b'\xff' * 8: c_[5:13] = struct.pack('<Q', len(e))
         assert bytes(c_[:5]) == new[o:o+5] and len(c_) < size
         new = new[:o] + bytes(c_) + bytes(size - len(c_)) + new[o+size:]
-        saved += size - len(c_); count += 1; zh_n += 1; pages.append((o, size))
+        saved += size - len(c_); count += 1; zh_n += o in ZH; bl_n += o in BL; pages.append((o, size))
         continue
-    e = re.sub(rb'<!--(?:(?!-->|<script|</script|function|var |slanV).)*-->', blank, p, flags=re.S)
+    e = p
+    if o not in NOREDIR:     # browser opens a stock page -> back to the UI (a script is not run for a fetch/curl); same length, so no offset moves
+        k = re.search(rb'<link[^>]*>', e)
+        if k and k.end() - k.start() >= len(REDIR):
+            e = e[:k.start()] + REDIR.ljust(k.end() - k.start()) + e[k.end():]; redir_n += 1; print('redirect in page', hex(o), e[:50])
+    e = re.sub(rb'<!--(?:(?!-->|<script|</script|function|var |slanV).)*-->', blank, e, flags=re.S)
     e = re.sub(rb'/\*(?:(?!\*/|slanV).)*\*/', blank, e, flags=re.S)
     e = re.sub(rb'(?m)^([ \t]*)//((?:(?!\*/|/\*|<|-->|slanV)[^\r\n])*)(?=\r?$)', lambda m: m[1] + b' ' * (len(m[2]) + 2), e)
     if e == p: continue
@@ -313,7 +348,8 @@ for m in list(re.finditer(rb'\x5d\x00\x00', new)):
     new = new[:o] + bytes(c_) + bytes(size - len(c_)) + new[o+size:]
     saved += size - len(c_); count += 1
     pages.append((o, size))
-print('other pages blanked', count, 'saved', saved, 'Chinese pages blanked', zh_n)
+print('pages with redirect', redir_n)
+print('other pages blanked', count, 'saved', saved, 'Chinese pages blanked', zh_n, 'test/frame pages blanked', bl_n)
 assert zh_n == len(ZH)
 exec(open('../tools/build/ui_slot.py').read())          # single-page web UI
 assert len(new) == len(old)

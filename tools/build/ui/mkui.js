@@ -10,7 +10,7 @@ const out = process.argv[2] || path.join(__dirname, '../../../build/usr_ui.html'
   const dom = new JSDOM(fs.readFileSync(W + '/rebus/index.html', 'utf8')), d = dom.window.document;
   const rm = s => d.querySelectorAll(s).forEach(e => e.remove());
   const row = id => { const e = d.getElementById(id); if (e) e.closest('.form-group').remove(); };
-  rm('#auth-overlay'); d.querySelector('.brand').textContent = '/ REBUS W610'; rm('.diagnostics-panel');
+  rm('#auth-overlay'); d.querySelector('.brand').textContent = 'USR-W610'; rm('.diagnostics-panel');
   rm('#quick > .panel:nth-child(3)'); rm('#communication > .panel:nth-child(3)');
   const ms = d.getElementById('mqtt_state').closest('.form-group'); if (ms.previousElementSibling.classList.contains('sub-header')) ms.previousElementSibling.remove();
   ms.remove(); rm('#grp_mqtt_settings'); rm('#grp_mqtt_topic_config');
@@ -34,14 +34,22 @@ const out = process.argv[2] || path.join(__dirname, '../../../build/usr_ui.html'
     + '<div class="form-group"><div class="label">Brand :</div><select id="pm_brand"><option value="0">Schneider</option><option value="1">Accuenergy</option></select></div>'
     + '<div class="form-group"><div class="label">Model :</div><select id="pm_model"><option value="0">PM2200</option><option value="1">PM5500</option></select></div>'
     + '<div class="form-group"><div class="label">Reset Value :</div><select id="pm_value"><option value="0">Wh (all accumulated energy)</option></select></div>'
-    + '<div class="form-group"><div class="label">Allow External Reset :</div><input type="checkbox" id="pm_allow" onchange="togglePmApi()"><div class="field-desc">A reset is refused while this is off, from this page and from outside.</div></div>'
-    + '<div id="grp_pm_api_info" class="field-desc" style="display:none;white-space:pre-wrap"></div>'
-    + '<div class="btn-group"><button class="btn btn-secondary" onclick="pmLoad()">RELOAD</button><button class="btn btn-primary" onclick="pmSave()">SAVE</button><button class="btn btn-primary" id="pm_reset_btn" onclick="pmReset()">RESET Wh</button></div>'
-    + '<div class="field-desc" id="pm_msg"></div><div class="field-desc">Reads the meter semaphore (register 5680) and writes [2021, semaphore] to the command register 5000. It runs in the polling queue between two polls, or at once when polling is off.</div></div>');
+    + '<label class="pm-allow"><input type="checkbox" id="pm_allow" onchange="togglePmApi()"><span><b>Allow External Reset</b><small>A reset is refused while this is off, from this page and from outside.</small></span></label>'
+    + '<div id="grp_pm_api_info" class="pm-note" style="display:none"></div>'
+    + '<div class="pm-actions"><button class="btn btn-secondary" onclick="pmLoad()">RELOAD</button><button class="btn btn-primary" onclick="pmSave()">SAVE</button><button class="btn btn-danger pm-reset" id="pm_reset_btn" onclick="pmReset()">RESET Wh</button></div>'
+    + '<div class="pm-msg" id="pm_msg"></div><div class="pm-help">Reads the meter semaphore (register 5680) and writes [2021, semaphore] to the command register 5000. It runs in the polling queue between two polls, or at once when polling is off.</div></div>');
   // Low Level: "Protocol Bridge" is the Data Transfor Mode of the stock page (transparent / Modbus RTU <-> TCP / polling application), under a sub-header
   const dtm = d.getElementById('c_proto'); dtm.closest('.form-group').querySelector('.label').textContent = 'Data Transfor Mode :'; dtm.setAttribute('onchange', "markDirty('comm_low');togglePowerMeterVisibility()");
   dtm.innerHTML = '<option value="TRANSPARENT">Transparent</option><option value="MODBUS_RTU_TCP">Modbus RTU &lt;-&gt; Modbus TCP</option><option value="APPLICATION">Application (Modbus Polling)</option>';
   dtm.closest('.form-group').insertAdjacentHTML('beforebegin', '<div class="sub-header" style="border-top: 1px dashed #444; margin-top: 25px; padding-top: 15px;">Data Transfor Mode</div>');
+  // Debug COM (the flag d in the job text header, saved with the Data Transfor Mode by dtmSave in extras.js)
+  dtm.closest('.form-group').insertAdjacentHTML('afterend', '<div class="form-group"><div class="label">Debug COM :</div><select id="c_dbg" onchange="markDirty(\'comm_low\')"><option value="OFF">Off (only Modbus on the serial port)</option><option value="ON">On (WPA3 status codes as broadcast reads)</option></select></div>');
+  // Quick Configuration: the same Data Transfor Mode row as the Low Level panel of Communication Settings, kept in step with it (q_c_proto <-> c_proto)
+  const qb = d.getElementById('q_c_baud').closest('.form-group');
+  qb.insertAdjacentHTML('beforebegin', '<div class="form-group"><div class="label">Data Transfor Mode :</div><select id="q_c_proto" onchange="$(\'c_proto\').value=this.value;markDirty(\'comm_low\');togglePowerMeterVisibility()">' + dtm.innerHTML + '</select></div>');
+  dtm.setAttribute('onchange', "$('q_c_proto').value=this.value;markDirty('comm_low');togglePowerMeterVisibility()");
+  // Live Apply: a saved job text is loaded by the engine within a second; "Blocked" (the flag b in the job text) keeps the running jobs until a restart
+  d.getElementById('a_package').closest('.form-group').insertAdjacentHTML('afterend', '<div class="form-group"><div class="label">Live Apply :</div><select id="a_live" onchange="markDirty(\'app_modbus\')"><option value="ALLOWED">Allowed (jobs change at once)</option><option value="BLOCKED">Blocked (jobs change after a restart)</option></select></div>');
   // only the baud rates the stock setting has
   const BAUD = [50, 75, 110, 134, 150, 200, 300, 600, 1200, 1800, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 345600, 460800];
   d.querySelectorAll('#c_baud option, #q_c_baud option').forEach(o => { if (!BAUD.includes(+o.value)) o.remove(); });
@@ -75,7 +83,7 @@ const out = process.argv[2] || path.join(__dirname, '../../../build/usr_ui.html'
   rep('loadNetConfig(),', 'loadNetConfig(), loadEth(),');
   rep('readonly style="color:var(--accent-color);"', 'style="color:var(--accent-color);"');
   const ver = process.env.UIVER || 'USR-W610 UI';
-  js += '\nwindow.UIVER=' + JSON.stringify(ver) + ';\n' + fs.readFileSync(W + '/w610.js', 'utf8') + '\n' + fs.readFileSync(W + '/nodered.js', 'utf8') + '\n' + fs.readFileSync(W + '/extras.js', 'utf8') + '\n' + fs.readFileSync(W + '/disc.js', 'utf8');
+  js += '\nwindow.UIVER=' + JSON.stringify(ver) + ';\n' + fs.readFileSync(W + '/w610.js', 'utf8') + '\n' + fs.readFileSync(W + '/nodered.js', 'utf8') + '\n' + fs.readFileSync(W + '/extras.js', 'utf8') + '\n' + fs.readFileSync(W + '/disc.js', 'utf8') + '\n' + fs.readFileSync(W + '/conmon.js', 'utf8');
 
   // ---------- one file ----------
   // drop CSS rules whose classes / ids appear nowhere in the page or the script (the raw page is kept in scarce flash)
@@ -94,6 +102,69 @@ const out = process.argv[2] || path.join(__dirname, '../../../build/usr_ui.html'
     }
     return o;
   };
+
+  // mobile layout: top bar instead of sidebar, stacked forms, register cards scroll sideways
+  d.querySelector('style').textContent += `.pm-allow{display:flex;align-items:flex-start;gap:12px;margin:14px 0;padding:12px 14px;border:1px solid var(--border-color);border-radius:8px;cursor:pointer}
+.pm-allow input{flex:none;width:20px;height:20px;min-height:0;margin:2px 0 0;padding:0}
+.pm-allow span{display:flex;flex-direction:column;gap:3px}
+.pm-allow small{font-size:12px;color:#999}
+.pm-note{margin:0 0 14px;padding:10px 12px;border-radius:8px;background:rgba(0,0,0,.35);font:12px/1.5 monospace;color:#bbb;white-space:pre-wrap;word-break:break-all}
+.pm-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:6px}
+.pm-actions .btn{flex:0 0 auto}
+.pm-actions .pm-reset{margin-left:auto;background:#b3402f;color:#fff}
+.pm-msg{min-height:18px;margin-top:10px;font-size:13px;color:#ccc}
+.pm-help{margin-top:10px;font-size:12px;line-height:1.5;color:#888}
+@media (max-width:820px){
+.pm-actions .btn{flex:1 1 30%}.pm-actions .pm-reset{margin-left:0;flex:1 1 100%}
+body{flex-direction:column;height:auto;min-height:100vh;overflow:auto}
+.sidebar{width:100%;border-right:0;border-bottom:1px solid var(--border-color);position:sticky;top:0;z-index:20}
+.brand{padding:10px 14px}
+.nav-links{display:flex;flex-direction:row;overflow-x:auto;overflow-y:hidden;padding:0;-webkit-overflow-scrolling:touch}
+.nav-item{white-space:nowrap;padding:10px 14px;border-left:0;border-bottom:3px solid transparent;flex:none}
+.nav-item.active{border-left-color:transparent;border-bottom-color:var(--accent-color)}
+.main-content{padding:12px;overflow:visible}
+.form-group{flex-direction:column;align-items:stretch;gap:4px}
+.label{width:auto}
+input,select{max-width:none;width:100%;font-size:16px;min-height:38px}
+.device-card{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.device-card table,.device-card tbody{display:block;width:100%;min-width:0}
+.device-card thead{display:none}
+.device-card tbody tr{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px 8px;margin:10px 8px;padding:10px;border:1px solid var(--border-color);border-radius:8px;background:rgba(255,255,255,.03)}
+.device-card tbody td{display:block;min-width:0;padding:0;border:0;text-align:left}
+.device-card tbody td input,.device-card tbody td select{width:100%;min-width:0;box-sizing:border-box;padding:6px 8px;min-height:40px}
+.device-card tbody td:nth-child(1){display:none}
+.device-card tbody td:nth-child(2){grid-column:span 2}
+.device-card tbody td:nth-child(3){grid-column:span 4}
+.device-card tbody td:nth-child(4){grid-column:span 4}
+.device-card tbody td:nth-child(5){grid-column:span 2}
+.device-card tbody td:nth-child(6),.device-card tbody td:nth-child(7){grid-column:span 3}
+.device-card tbody td:nth-child(8){grid-column:span 6}
+.device-card tbody td:nth-child(9){grid-column:span 4}
+.device-card tbody td:nth-child(10){grid-column:span 2;display:flex;align-items:flex-end;justify-content:flex-end;gap:12px}
+.device-card tbody td[style*="display: none"]{display:none}
+.device-card tbody td::before{display:block;margin-bottom:3px;font-size:11px;letter-spacing:.04em;color:#9aa;text-transform:uppercase}
+.device-card tbody td:nth-child(2)::before{content:"Reg ID"}
+.device-card tbody td:nth-child(3)::before{content:"Name"}
+.device-card tbody td:nth-child(4)::before{content:"Function"}
+.device-card tbody td:nth-child(5)::before{content:"Unit"}
+.device-card tbody td:nth-child(6)::before{content:"Address"}
+.device-card tbody td:nth-child(7)::before{content:"Quantity"}
+.device-card tbody td:nth-child(8)::before{content:"Data type"}
+.device-card tbody td:nth-child(9)::before{content:"Value"}
+.device-card tbody td:nth-child(10)::before{content:none}
+.device-card tbody td:nth-child(9) input{font-weight:600;color:var(--accent-color)}
+.device-meta select{min-width:96px}
+.device-header-row,.batch-settings-row{flex-wrap:wrap;gap:8px}
+.device-meta{margin-left:0;flex-wrap:wrap}
+.btn-group{flex-wrap:wrap}
+.btn{min-height:38px}
+.table-wrapper,.disc-table-wrap{overflow-x:auto}
+.modal-content{width:96vw;max-width:96vw}
+.modal-filter-bar{display:flex;flex-wrap:wrap;gap:8px}
+.modal-filter-bar select{flex:1 1 40%;width:auto;min-width:0}
+.modal-filter-bar .refresh-btn{flex:1 1 100%;margin-left:0;height:40px;font-size:13px}
+.modal-content{max-height:90vh}
+}`;
   const css = purge(new CleanCSS({ level: 2 }).minify(d.querySelector('style').textContent).styles);
   d.querySelector('style').textContent = css;
   const sc = d.createElement('script'); d.body.appendChild(sc);

@@ -46,12 +46,19 @@ void ui_page(void *ctx, const u8 *src)
 }
 /* Page handler of /EN/vals.html: the engine state as text lines, read from the words the engine keeps at the serial ring (RXB).
  *   M,<12 hex>                 the Wi-Fi client MAC: the base address in the factory flash area (offset 4) + 1 (seen on the air: ...80:D1; the LAN port is ...80:D2)
+ *   I,<ip>                     the address the Wi-Fi client (apcli0) really has now (the DHCP lease or the static one); the line is missing while there is none
  *   V,<version>                the firmware version, 7.03T.<build> as the stock pages show it
  *   D,<age s>,<name|mac|fw|lat|lon|port|ip>   one per Discovery peer heard in the last 60 s (disc.c)
+ *   U,<s>                      seconds since the engine started (about the uptime)
+ *   C,<kind>,<fd>,<ip>,<port>,<rx>,<tx>,<age>   Connection Monitor (conmon.c): kind s = an accepted client of the Socket A TCP server (ip and port of the peer, age in s),
+ *                              a = the descriptor Socket A uses as TCP client or UDP, b = Socket B (ip, port and age 0: the page knows them from the settings);
+ *                              rx and tx = bytes since the accept (s) or since the engine started (a, b)
+ *   P                          the saved job text is not the one running (Live apply is blocked, or the change needs a restart); gone after any restart
  *   E                          the engine is not running (no job saved, or polling off)
  *   R,<seq>,<unit>,<result>    last Power Meter reset: result 0 = running, 1 = done, 2 = no reply, 3 = refused, 4 = write not confirmed
  *   J,<id>,<unit>,<type>,<ok>,<hex>   one per read job: id = job index + 1 (the register id in the packet), the value as bytes in
  *                              little-endian order (the packet bytes), ok = 1 once a read worked */
+#define get_ifip FN(int, 0x8003b118, const char *, char *)      /* interface name -> dotted IP text, 0 = ok (as in disc.c) */
 u8 *fw_ver(u8 *);
 u8 *mac_hex(u8 *);
 static u8 *num(u8 *p, u32 v)
@@ -75,6 +82,14 @@ void vals_page(void *ctx, const u8 *unused)
     *p++ = 'V'; *p++ = ',';                       /* the firmware version the stock pages show: label "7.03T" + "." + build, strings of the stock data */
     p = fw_ver(p);
     *p++ = '\n';
+    {
+        char t[85]; t[0] = 0;
+        if (get_ifip("apcli0", t) == 0 && t[0] >= '1' && t[0] <= '9') {     /* "0.0.0.0" = no lease yet */
+            *p++ = 'I'; *p++ = ',';
+            for (int k = 0; t[k] && k < 15; k++) *p++ = t[k];
+            *p++ = '\n';
+        }
+    }
     for (int i = 0; g && i < PEERS; i++) {          /* Discovery peers seen in the last 60 s */
         const struct peer *q = &g->peer[i]; u32 age = fw_time(0) + 1 - q->t;
         if (!q->t || age > 60) continue;
@@ -82,7 +97,23 @@ void vals_page(void *ctx, const u8 *unused)
         for (u32 k = 13; k < q->n; k++) *p++ = q->s[k];
         *p++ = '\n';
     }
+    if (g) {
+        const u32 *cnt = (const u32 *)0x8023eb60, *fds = (const u32 *)0x802bb418;    /* the stock client table of the Socket A server: count, descriptors */
+        int n = (int)*cnt > 24 ? 24 : (int)*cnt;
+        for (int i = -2; i < n; i++) {
+            u32 fd = i >= 0 ? fds[i] : i == -2 ? *(const u32 *)0x8023eac8 : *(const u32 *)0x8023eb68;
+            if (fd - 1 >= CM_FD - 1) continue;
+            if (i == -1 && *(volatile u8 *)0x80265df4 != 1) continue;               /* Socket B is on */
+            const u8 *ip = (const u8 *)&g->cm.ip[fd]; u32 port = g->cm.port[fd]; port = (port << 8 & 0xff00) | port >> 8;
+            *p++ = 'C'; *p++ = ','; *p++ = i >= 0 ? 's' : i == -2 ? 'a' : 'b'; *p++ = ','; p = num(p, fd); *p++ = ',';
+            if (i >= 0 && g->cm.ip[fd]) { for (int k = 0; k < 4; k++) { p = num(p, ip[k]); if (k < 3) *p++ = '.'; } } else *p++ = '0';
+            *p++ = ','; p = num(p, i >= 0 ? port : 0); *p++ = ','; p = num(p, g->cm.rx[fd]); *p++ = ','; p = num(p, g->cm.tx[fd]);
+            *p++ = ','; p = num(p, i >= 0 && g->cm.t0[fd] ? fw_time(0) + 1 - g->cm.t0[fd] : 0); *p++ = '\n';
+        }
+        *p++ = 'U'; *p++ = ','; p = num(p, g->up); *p++ = '\n';
+    }
     if (!t) *p++ = 'E', *p++ = '\n';
+    if (g && g->pend) *p++ = 'P', *p++ = '\n';
     if (r) {
         *p++ = 'R'; *p++ = ','; p = num(p, r >> 16 & 255); *p++ = ','; p = num(p, r >> 8 & 255); *p++ = ','; p = num(p, r & 255); *p++ = '\n';
     }
