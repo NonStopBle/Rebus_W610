@@ -1,0 +1,24 @@
+20:05:12 before: ['M,d4ad2058bd1d', 'V,7.03T.07', 'I,172.16.6.2']
+20:05:13 reboot sent
+20:05:21 web down
+20:05:38 web up
+20:05:56 upload to /EN/update_firmware.html: HTTP 200, reply 986 bytes, 17.7 s
+20:05:56 web down
+20:06:28 web up
+20:07:13 after: ['M,d4ad2058bd1d', 'V,7.03T.07', 'I,172.16.6.2']
+Traceback (most recent call last):
+  File "/home/thinkpad/proj/Intern/USR/reverse/tools/device/flash.py", line 80, in <module>
+    main()
+  File "/home/thinkpad/proj/Intern/USR/reverse/tools/device/flash.py", line 73, in main
+    r = subprocess.run(['curl', '-s', '-m', '30', '-K', '-', base + 'EN/usr.html'],
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/subprocess.py", line 550, in run
+    stdout, stderr = process.communicate(input, timeout=timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/subprocess.py", line 1209, in communicate
+    stdout, stderr = self._communicate(input, endtime, timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/subprocess.py", line 2095, in _communicate
+    input_view = memoryview(self._input)
+                 ^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: memoryview: a bytes-like object is required, not 'str'

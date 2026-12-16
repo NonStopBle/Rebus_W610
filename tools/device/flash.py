@@ -71,7 +71,7 @@ def main():
     if expect:
         want = open(expect, 'rb').read()
         r = subprocess.run(['curl', '-s', '-m', '30', '-K', '-', base + 'EN/usr.html'],
-                           input='user = "%s"\n' % user.replace('\\', '\\\\').replace('"', '\\"'), capture_output=True)
+                           input=('user = "%s"\n' % user.replace('\\', '\\\\').replace('"', '\\"')).encode(), capture_output=True)
         match = r.stdout == want
         log('usr.html %d bytes, %s the build (%d bytes)' % (len(r.stdout), 'equals' if match else 'DIFFERS from', len(want)))
         ok &= match
