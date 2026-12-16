@@ -275,6 +275,38 @@ We added a web page option to choose between the normal heartbeat and Modbus
 polling. After reorganising the project, the build still produced an identical
 image.
 
+### 10. Web server stalls and Wi-Fi page corruption
+Under load the web server stopped answering: the stock firmware allows 128
+sockets, and closed connections hold one for about 12 s. We raised the limit
+to 256 (one word, `0x8023d494`). The Rebus page is also split in two parts and
+gzip-compressed (CRC32 checked in the browser, with retries), see `docs/WEBUI.md`.
+
+Over Wi-Fi, big pages were sometimes damaged: 4 of 25 loads of our 52 KB page
+and 2 of 40 of the stock 48 KB `app_config.html`, never on wired or for small
+pages. In each bad copy a run of 66 bytes was replaced by a copy of the
+packet's own Ethernet, IP and TCP header. TCP did not notice, because the
+checksum is made after the overwrite. It was not caused by our patches, since
+stock pages showed it too. Our first answer was the CRC check and retry in the
+page, which hides the problem but does not remove it. Other responses were not
+protected.
+
+Cause, found by reading the disassembly of the stock Wi-Fi send path
+(`eth_drv_send` at `0x80150a00`, then `rt_ecos_send` at `0x80112c74`): when a
+packet is a header mbuf plus one payload mbuf in a shared cluster, and the
+cluster has room before the payload, the driver skips the copy. It writes the
+66-byte header into that room and queues the cluster itself. That room is the
+end of the previous segment, still in the socket send buffer and maybe still
+in the Wi-Fi queue. A small client window hides the problem because the
+previous segment has already left. Nothing checks that the room is free.
+
+Fix: one word at `0x80112fb0`, from `beqz v0` (`0x1040ff9a`) to an unconditional
+`b` (`0x1000ff9a`), so this case always copies (about 1.4 KB per segment).
+Result on the board (2026-12-16): 0 of 60 bad loads of `usr.html` and 0 of 60 of
+`app_config.html` over Wi-Fi, each compared byte by byte with the wired copy.
+Image: `firmware/rebus_wifi_patch.img`. We did not capture a bad copy to check
+the detail that the damaged bytes are the previous segment's tail, and the
+power cycle test is still not done.
+
 ### Limitations
 - One hang occurred in 22 restarts of the previous build. Web, telnet and Wi-Fi
   stopped until the board was unplugged. On another occasion it was unreachable
