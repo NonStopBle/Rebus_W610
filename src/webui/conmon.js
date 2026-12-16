@@ -16,11 +16,11 @@ function _cmCell(rate, tot) { return rate.toFixed(1) + ' Kbps<br><span style="co
 function _cmRows(v, a, b, now) {
   var rows = [], me = location.hostname, k = function (m, n) { return m && m[n] ? m[n].v : ''; };
   var addr = function (ip, port) { return ip && port ? ip + ':' + port : '–'; };
-  var add = function (key, state, role, proto, local, remote, rx, tx) {
+  var add = function (key, state, role, proto, local, remote, rx, tx, kick) {
     var r = _cmRate(key, rx || 0, tx || 0, now), dot = state == 1 ? 'var(--success-color)' : state == 2 ? '#e0a030' : 'var(--danger-color)';
     rows.push('<tr><td><span class="connmon-dot" style="background:' + dot + ';"></span>' + (state == 1 ? 'ACTIVE' : state == 2 ? 'LISTENING' : 'IDLE') + '</td><td>' + role + '</td><td>' + proto +
       '</td><td class="connmon-mono">' + local + '</td><td class="connmon-mono">' + remote + '</td><td class="connmon-mono">' + (rx == null ? '–' : _cmCell(r.rx, rx)) +
-      '</td><td class="connmon-mono">' + (tx == null ? '–' : _cmCell(r.tx, tx)) + '</td><td></td></tr>');
+      '</td><td class="connmon-mono">' + (tx == null ? '–' : _cmCell(r.tx, tx)) + '</td><td>' + (kick ? '<button class="btn btn-secondary" onclick="aclKick(' + kick + ')">KICK</button>' : '') + '</td></tr>');
   };
   var c = function (kind) { return v.conns.filter(function (x) { return x.kind == kind; }); };
   var aOn = k(a, 'net_mode') != '', server = k(a, 'net_mode') == 'server', udp = k(a, 'net_protocol') == 'UDP', aport = k(a, 'net_port');
@@ -30,6 +30,10 @@ function _cmRows(v, a, b, now) {
       c('s').forEach(function (x) { add('s' + x.fd, 1, 'TCP SERVER', 'TCP', addr(me, aport), addr(x.ip, x.port), x.rx, x.tx); });
     } else {
       var x = c('a')[0];
+      if (server && udp && v.acl) {              // UDP server with access control: the socket, then one row per client slot (port 0 = a listed address that has not sent yet)
+        add('A', 2, 'UDP SERVER', 'UDP', addr(me, aport), 'listening', null, null);
+        (v.clients || []).forEach(function (q) { add('q' + q.slot, q.port && !q.rev ? 1 : 0, 'UDP SERVER', 'UDP', addr(me, aport), q.ip + (q.port ? ':' + q.port : '') + (q.rev ? ' (left)' : ''), q.rx, q.tx, q.slot); });
+      } else
       add('A', x ? 1 : 0, server ? 'UDP SERVER' : udp ? 'UDP' : 'TCP CLIENT', udp ? 'UDP' : 'TCP', addr(me, aport), server ? '–' : addr(k(a, 'net_ip'), aport), x ? x.rx : 0, x ? x.tx : 0);
     }
   }

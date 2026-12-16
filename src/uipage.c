@@ -53,6 +53,8 @@ void ui_page(void *ctx, const u8 *src)
  *   C,<kind>,<fd>,<ip>,<port>,<rx>,<tx>,<age>   Connection Monitor (conmon.c): kind s = an accepted client of the Socket A TCP server (ip and port of the peer, age in s),
  *                              a = the descriptor Socket A uses as TCP client or UDP, b = Socket B (ip, port and age 0: the page knows them from the settings);
  *                              rx and tx = bytes since the accept (s) or since the engine started (a, b)
+ *   A,<text>                   UDP server access control, the saved setting (see udpacl.c); only while the engine runs
+ *   Q,<slot>,<ip>,<port>,<rx>,<tx>,<age s>,<revoked>   one per client slot of it (port 0 = not heard yet); KICK = write seq*256+slot to SYS_RM_EN
  *   P                          the saved job text is not the one running (Live apply is blocked, or the change needs a restart); gone after any restart
  *   E                          the engine is not running (no job saved, or polling off)
  *   R,<seq>,<unit>,<result>    last Power Meter reset: result 0 = running, 1 = done, 2 = no reply, 3 = refused, 4 = write not confirmed
@@ -109,6 +111,17 @@ void vals_page(void *ctx, const u8 *unused)
             if (i >= 0 && g->cm.ip[fd]) { for (int k = 0; k < 4; k++) { p = num(p, ip[k]); if (k < 3) *p++ = '.'; } } else *p++ = '0';
             *p++ = ','; p = num(p, i >= 0 ? port : 0); *p++ = ','; p = num(p, g->cm.rx[fd]); *p++ = ','; p = num(p, g->cm.tx[fd]);
             *p++ = ','; p = num(p, i >= 0 && g->cm.t0[fd] ? fw_time(0) + 1 - g->cm.t0[fd] : 0); *p++ = '\n';
+        }
+        if (g->acl.ok) {                            /* UDP server access control (udpacl.c): the saved setting, then one line per client slot */
+            *p++ = 'A'; *p++ = ','; for (const char *s = g->acl.txt; *s; s++) *p++ = *s; *p++ = '\n';
+            for (int i = 0; i < ACL_MAX; i++) {
+                const struct aclc *c = &g->acl.c[i]; const u8 *ip = (const u8 *)&c->ip;
+                if (!c->ip) continue;
+                *p++ = 'Q'; *p++ = ','; p = num(p, i + 1); *p++ = ',';
+                for (int k = 0; k < 4; k++) { p = num(p, ip[k]); if (k < 3) *p++ = '.'; }
+                *p++ = ','; p = num(p, (c->port << 8 & 0xff00) | c->port >> 8); *p++ = ','; p = num(p, c->rx); *p++ = ','; p = num(p, c->tx);
+                *p++ = ','; p = num(p, c->t ? fw_time(0) + 1 - c->t : 0); *p++ = ','; *p++ = '0' + c->rev; *p++ = '\n';
+            }
         }
         *p++ = 'U'; *p++ = ','; p = num(p, g->up); *p++ = '\n';
     }

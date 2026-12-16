@@ -16,6 +16,7 @@ const def = {
 };
 const S = {}, log = []; let pm = 0, engine = true;     // pm = last Power Meter result word the fake engine reports (seq << 16 | unit << 8 | result)
 for (const p in ids) for (const [n, i] of ids[p]) if (!S[n]) S[n] = { i: parseInt(i, 16), v: def[n] != null ? def[n] : '' };
+S.UDPACL = { i: 0x11310200, v: 'A,S' }; S.KICK = { i: 0x01070100, v: '0' }; const kicked = new Set();   // M2M_REMOTE_HRTPAT (access control text) and SYS_RM_EN (KICK), not printed by any page
 S.httpd_head = { i: 0x122d0200, v: '' };     // a stock setting that its page does not print (write only)
 const byId = {}; for (const n in S) byId[S[n].i] = n;
 const survey = '<tr><td><input type=radio name=selectedSSID value="Cafe" onClick="selectedSSIDChange(this.value,\'aa:bb:cc:dd:ee:01\',\'In\',6,\'AES\',\'WPA2PSK\')"></td><td>Cafe</td><td>aa:bb:cc:dd:ee:01</td><td>70</td><td>6</td><td>AES</td><td>WPA2PSK</td><td>In</td></tr>'
@@ -31,7 +32,7 @@ http.createServer((q, r) => {
     if (u == '/EN/vals.html') {
       const conns = () => { cmN += 1; return 'C,s,9,192.168.2.77,51234,' + 100 * cmN + ',' + 2000 * cmN + ',' + cmN + '\nC,b,12,0,0,50,60,0\n'; };        // like vals_page in src/uipage.c: E | R,seq,unit,res | J,id,unit,type,ok,hex (every read job: value = its id as little-endian bytes)
       if (!engine) return r.end('M,9ca525d480d1\nI,172.16.3.35\nV,7.03T.07\nE\n');
-      let o = 'M,9ca525d480d1\nI,172.16.3.35\nV,7.03T.07\nU,' + Math.floor((Date.now() - bootAt) / 1000) + '\n' + (blockedLive ? 'P\n' : '') + 'D,3,USR-W610_80AA|9ca525d48099|7.03T.07|0|0|80|192.168.2.55\n' + conns() + (pm ? 'R,' + (pm >> 16 & 255) + ',' + (pm >> 8 & 255) + ',' + (pm & 255) + '\n' : '');
+      let o = 'M,9ca525d480d1\nI,172.16.3.35\nV,7.03T.07\nU,' + Math.floor((Date.now() - bootAt) / 1000) + '\n' + (blockedLive ? 'P\n' : '') + 'D,3,USR-W610_80AA|9ca525d48099|7.03T.07|0|0|80|192.168.2.55\n' + (S.net_protocol.v == 'UDP' && S.net_mode.v == 'server' ? 'A,' + S.UDPACL.v + '\n' + S.UDPACL.v.split(',').slice(2).map((ip, i) => 'Q,' + (i + 1) + ',' + ip + ',' + (kicked.has(i + 1) ? 0 : 5000 + i) + ',' + 100 * (i + 1) + ',' + 200 * (i + 1) + ',3,' + (kicked.has(i + 1) ? 1 : 0) + '\n').join('') : '') + conns() + (pm ? 'R,' + (pm >> 16 & 255) + ',' + (pm >> 8 & 255) + ',' + (pm & 255) + '\n' : '');
       const SZ = [1, 2, 4, 8, 1, 2, 4, 8, 2, 4, 8], txt = (S.ModbusPoll_Time.v.split(' ')[1] || '').split(';').filter(x => x), jobs = [];
       // the engine's loader (src/modbus.c load + src/jobs.h job_copy_dev): plain jobs, L<job>,<slave> and G<first>,<count>,<every>,<slave>...
       const pv = [];
@@ -58,7 +59,7 @@ http.createServer((q, r) => {
     if (m && q.method == 'GET' && ids[m[1] + '.html']) return r.end('<script>' + ids[m[1] + '.html'].map(([n]) => `addCfg('${n}',0x${S[n].i.toString(16).padStart(8, '0')},'${S[n].v.replace(/'/g, "\\'")}');`).join('\n') + '</script>');
     if (m && q.method == 'POST') {
       const f = new URLSearchParams(b);
-      if (/^do_cmd/.test(m[1] + '.html')) for (const [k, v] of f) { const x = /^SET\d+$/.test(k) && /^(\d+)=([\s\S]*)$/.exec(v); if (x && byId[x[1]]) { S[byId[x[1]]].v = x[2]; if (byId[x[1]] == 'RMPORT') setTimeout(() => { pm = (+x[2] >> 8) << 16 | (+x[2] & 255) << 8 | (S.RMIP.v.split('.')[3] == '1' ? 1 : 5); }, 1200); } else if (/^SET/.test(k)) { r.statusCode = 400; return r.end('bad id'); } }
+      if (/^do_cmd/.test(m[1] + '.html')) for (const [k, v] of f) { const x = /^SET\d+$/.test(k) && /^(\d+)=([\s\S]*)$/.exec(v); if (x && byId[x[1]]) { S[byId[x[1]]].v = x[2]; if (byId[x[1]] == 'KICK') { const sl = +x[2] & 255; if (sl == 255) for (let q = 1; q <= 10; q++) kicked.add(q); else kicked.add(sl); } if (byId[x[1]] == 'UDPACL') kicked.clear(); if (byId[x[1]] == 'RMPORT') setTimeout(() => { pm = (+x[2] >> 8) << 16 | (+x[2] & 255) << 8 | (S.RMIP.v.split('.')[3] == '1' ? 1 : 5); }, 1200); } else if (/^SET/.test(k)) { r.statusCode = 400; return r.end('bad id'); } }
       return r.end('ok');
     }
     r.statusCode = 404; r.end('404');

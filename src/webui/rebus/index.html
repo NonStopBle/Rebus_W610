@@ -2038,6 +2038,28 @@
                         </div>
                         <div class="field-desc">Listening port of a server, or the remote port of a client.</div>
                     </div>
+                    <div id="grp_out_acl" style="display:none">
+                        <div class="form-group">
+                            <div class="label">IP Access Control :</div>
+                            <select id="out_acl" onchange="toggleOutboundFields()"><option value="AUTO">Auto</option><option value="SPECIFY">Specify IP Address</option></select>
+                        </div>
+                        <div class="field-desc">UDP server only. Auto: the module remembers the 10 most recent client addresses and answers them. Specify: only the addresses listed below are answered; every other sender is dropped without a reply and its data never reaches the serial port. Replies and periodic packets go to every allowed client. A client leaves the list by sending the 9-byte payload <code>#*!@#$%\r\n</code> (never forwarded to the serial port); KICK on the Connection Monitor removes one by hand.</div>
+                    </div>
+                    <div id="grp_out_reply" style="display:none">
+                        <div class="form-group">
+                            <div class="label">Reply To :</div>
+                            <select id="out_reply"><option value="SRC">Client's Source Port</option><option value="DEV">This Device's Port</option></select>
+                        </div>
+                        <div class="field-desc">UDP server only. Client's Source Port: answer the port the client sent from (right for most clients, also behind NAT). This Device's Port: always answer the port set above, for a client that listens on a fixed port but sends from another.</div>
+                    </div>
+                    <div id="grp_out_allow" style="display:none">
+                        <div class="form-group">
+                            <div class="label">Allowed IPs :</div>
+                            <div id="acl_list" style="flex:1"></div>
+                        </div>
+                        <div class="form-group"><div class="label"></div><button type="button" class="btn btn-secondary" onclick="aclAdd('')">+ Add IP</button></div>
+                        <div class="field-desc">Up to 10 addresses. Only these are answered.</div>
+                    </div>
                     <div id="grp_out_addr">
                         <div class="form-group">
                             <div class="label">Server Address :</div>

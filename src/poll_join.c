@@ -13,7 +13,7 @@
 #define XIP_MAGIC   0x58495033
 
 #ifndef MB_MAGICW
-#define MB_BASE     0x9c115800u               /* modbus block, see modbus.ld */
+#define MB_BASE     0x9c114800u               /* modbus block, see modbus.ld */
 #define MB_MAGICW   (*(const volatile u32 *)(MB_BASE | 0x20000000))   /* uncached alias */
 #define MB_RUN      ((void (*)(u32))(MB_BASE + 4))
 #endif

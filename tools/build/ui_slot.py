@@ -38,7 +38,7 @@ while True:
     _got += lzma.LZMADecompressor(format=lzma.FORMAT_ALONE).decompress(ui_blob[_o + 4:_o + 4 + _l]); _o += 4 + ((_l + 3) & ~3)
 assert _got == ui_full and _o + 4 == len(ui_blob)
 UI_RES = (len(ui_blob) + 3) & ~3                 # bytes kept in flash, just before the Modbus block
-UI_AT_BODY = 0xC8800 - 64 - 0x3000 - UI_RES      # offset in the uImage body (patch_join.py puts the blob there)
+UI_AT_BODY = 0xC8800 - 64 - 0x4000 - UI_RES      # offset in the uImage body (patch_join.py puts the blob there)
 UI_PTR = 0xBC000000 + 0x50000 + 64 + UI_AT_BODY + 4   # flash is mapped uncached at 0xBC000000 + flash offset
 import subprocess
 _ui_handler = int(subprocess.check_output(['mipsel-linux-gnu-nm', 'modbus.elf']).decode().split(' T ui_page')[0].split('\n')[-1].split()[0], 16)

@@ -43,6 +43,9 @@ for at_ in (0x800b8d00, 0x800b8908):
     put(at_, 0x0c000000 | (0x800bd3d0 >> 2 & 0x3ffffff), 0x0c000000 | (sym['stub_batx'] >> 2 & 0x3ffffff))
 # action frames go through flash first, to answer SA Query (PMF)
 put(0x80028c38, 0x0c005e16, 0x0c000000 | (sym['stub_disc'] >> 2 & 0x3ffffff))      # Socket B: Discovery datagrams
+# Socket A UDP server access control (src/udpacl.c): the recvfrom of its receive thread and the sendto of the send function
+put(0x800201b8, 0x0c000000 | (0x8014f944 >> 2 & 0x3ffffff), 0x0c000000 | (sym['stub_disc'] >> 2 & 0x3ffffff))
+put(0x800177f4, 0x0c000000 | (0x8014f7f8 >> 2 & 0x3ffffff), 0x0c000000 | (sym['stub_disc'] >> 2 & 0x3ffffff))
 # Connection Monitor (src/conmon.c): the first two instructions of six stock functions become "j stub_disc" and "lui t8,0xC4C0|id" (cm_dispatch in modbus_entry.S)
 for id_, at_, w0, w1 in ((1, 0x80017504, 0x27bdfff8, 0x00003821), (2, 0x80017560, 0x27bdffe8, 0xafb20010), (3, 0x80017618, 0x27bdffe8, 0xafb3000c),
                          (4, 0x80017798, 0x27bdffe8, 0xafb3000c), (5, 0x80017858, 0x27bdff90, 0x24020020), (6, 0x80029ba0, 0x27bdffe0, 0xafb50018)):
@@ -361,7 +364,7 @@ assert lzma.LZMADecompressor(format=lzma.FORMAT_ALONE).decompress(bytes(c)) == n
 body = body[:STUB] + bytes(c)
 # code that stays in flash
 AT = 0xC8800 - 64
-MB = 0x3000                      # Modbus block: the bytes just before the flash code (modbus.ld)
+MB = 0x4000                      # Modbus block: the bytes just before the flash code (modbus.ld)
 mb = open('modbus.bin', 'rb').read()
 assert len(mb) <= MB and mb[:4] == b'SUBM', 'modbus block'
 print('image', len(body), 'limit', AT - MB - UI_RES)

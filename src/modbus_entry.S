@@ -10,8 +10,17 @@ nop
  * and the first one is "j stub_disc". Any other t8 is the Socket B recv hook: on to disc_recv. For a hooked function the two displaced instructions run
  * in cm_tramps (32 bytes per function), which then jump to the third instruction of the stock function; its return lands here, and cm_hook counts. */
 .text
+.set noat
 .globl cm_dispatch
 cm_dispatch:
+    lui   $t9, 0x8002                 /* Socket A UDP server (udpsock.c): the two hooked "jal" calls are told apart by the return address */
+    ori   $t9, $t9, 0x01c0            /* after the jal recvfrom at 0x800201b8 */
+    beq   $ra, $t9, udp_recv
+    nop
+    lui   $t9, 0x8001
+    ori   $t9, $t9, 0x77fc            /* after the jal sendto at 0x800177f4 */
+    beq   $ra, $t9, udp_send
+    nop
     srl   $t9, $t8, 16
     xori  $t9, $t9, 0xc4c0
     addiu $at, $t9, -1

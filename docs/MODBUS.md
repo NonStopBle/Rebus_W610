@@ -102,3 +102,14 @@ settings functions (14 checks: round trip of the saved text, write rows, Once, f
 
 * Debug COM = flag `d` in the job text header, switch "Debug COM" in Low Level Communication Configuration (saved by `dtmSave`, `src/webui/extras.js`). On: each new status code of the SAE ring goes out between two poll exchanges as a broadcast read (slave 0, register = code).
 * The TX LED blinked with polling and Debug COM off: other devices broadcast `AEI_DISC|...` to UDP 5501 about once a second; `disc_recv` only swallowed `AEI_DISC_USR|`, so the stock Socket B thread wrote the rest to the serial port. Fixed in `src/disc.c`: every `AEI_DISC...` datagram is swallowed while Discovery is on. Not yet confirmed on the board (LED check).
+
+## UDP server access control (Socket A, 2026-12-16, built, not flashed)
+
+Stock behaviour measured on the board: Socket A as UDP server (port 2102) sends the USR packet only after a datagram came in, and only to the last sender (the receive thread at 0x80020198 lets `recvfrom` write the sender straight into the reply address 0x802baf98; the send function 0x80017798 does `sendto` to it). Packet gap 1.43 s, same as TCP.
+Now (`src/udpacl.c`, `src/udpsock.c`): the call `recvfrom` at 0x800201b8 and the call `sendto` at 0x800177f4 jump through `stub_disc`; `cm_dispatch` tells them from the Connection Monitor hooks by the return address (0x800201c0, 0x800177fc) and goes to `udp_recv` / `udp_send`. They act only while Socket A is a UDP server (flag 0x802c41bd, socket 0x8023eac8) and the engine has read a setting; otherwise the stock call runs.
+* Setting `M2M_REMOTE_HRTPAT` = `<A|S>,<S|D>[,ip...]`: Auto or Specify, reply to the client's Source port or This device's port (`M2M_NET_PORT`), up to 10 allowed IPs. Read once a second in `pm_check` (live).
+* Receive: Specify drops every sender not in the list (it never reaches the serial port); Auto remembers the 10 most recent distinct IPs (the least recently heard is replaced). The 9-byte payload `#*!@#$%\r\n` is never forwarded: Auto frees the slot, Specify revokes it until the next restart or save.
+* Send: one `sendto` per allowed client that has a port (a listed IP that never sent has none, unless Reply To is This Device's Port). With nobody to send to the call returns the length, so the stock loop ends.
+* KICK: the page writes `seq * 256 + slot` (255 = all) to `SYS_RM_EN`; a new seq removes the slot (Specify: revoked). `vals.html`: `A,<text>` and `Q,<slot>,<ip>,<port>,<rx>,<tx>,<age>,<revoked>` lines.
+* Race: the stock receive thread, the engine thread and the page handler touch the table without a lock; the worst case is one datagram dropped or one reply skipped while a setting is applied.
+* Space: the Modbus block grew from 12288 to 16384 bytes (`modbus.ld`, `MB`, `stub_disc` target 0x480c); 14,832 used.

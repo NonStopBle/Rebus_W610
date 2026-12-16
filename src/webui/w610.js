@@ -131,12 +131,35 @@ function uartSet(b) {
   return S('app_config.html', ' Application Setting', { uart_baudrate: String(i), uart_bits: String(BITS.indexOf(b.databits)), uart_parity: String(PAR.indexOf(b.parity)),
     uart_stop: String(b.stopbits - 1), uart_fc: b.flow_control ? '1' : '0' }).then(function (r) { return r ? ok({ effect: 'restart' }) : bad('save'); });
 }
+// UDP server access control (src/udpacl.c): one stock setting, "<A|S>,<S|D>[,ip...]" (mode Auto/Specify, reply to Source port/Device port). The page reads it from the A line of
+// vals.html and writes it with do_cmd like a stock id; KICK writes seq * 256 + slot to a second unused setting.
+var ACL_ID = 0x11310200, KICK_ID = 0x01070100, _kseq = 1 + Math.floor(Math.random() * 254);
+function aclParse(t) {
+  var p = (t || '').split(',');
+  return { mode: p[0] == 'S', dev: p[1] == 'D', ips: p.slice(2).filter(function (x) { return x; }) };
+}
+function aclText(mode, dev, ips) { return (mode ? 'S' : 'A') + ',' + (dev ? 'D' : 'S') + (ips.length ? ',' + ips.join(',') : ''); }
+function aclOk(ips) { return ips.length <= 10 && ips.every(function (x) { var m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(x); return m && m.slice(1).every(function (n) { return +n <= 255; }) && +m[1] > 0; }); }
+function aclSave(b) { return post('do_cmd.html', { CMD: ' Application Setting', GO: 'app_config.html', SET0: ACL_ID + '=' + aclText(b.acl_mode, b.acl_dev, b.acl_ips) }); }
+function aclKick(slot) {                       // slot 1-10, 255 = all; a new sequence number every time
+  _kseq = _kseq % 255 + 1;
+  return post('do_cmd.html', { CMD: ' Application Setting', GO: 'app_config.html', SET0: KICK_ID + '=' + (_kseq * 256 + slot) }).then(function (r) { if (typeof _cmRefresh == 'function') setTimeout(_cmRefresh, 1500); return r; });
+}
+function aclAdd(v) {
+  var l = $('acl_list'); if (!l || l.children.length >= 10) return;
+  var d = document.createElement('div'); d.style.cssText = 'display:flex;gap:6px;margin-bottom:6px';
+  d.innerHTML = '<input type="text" class="acl-ip" placeholder="192.168.1.10" style="flex:1"><button type="button" class="btn btn-secondary" onclick="this.parentNode.remove()">REM</button>';
+  d.firstChild.value = v; l.appendChild(d);
+}
+function aclFill(ips) { var l = $('acl_list'); if (!l) return; l.innerHTML = ''; ips.forEach(aclAdd); if (!ips.length) aclAdd(''); }
+function aclRead() { return [].map.call(document.querySelectorAll('#acl_list .acl-ip'), function (e) { return e.value.trim(); }).filter(function (x) { return x; }); }
 function sockGet() {
-  return R('app_config.html').then(function (m) {
+  return Promise.all([R('app_config.html'), valsGet().catch(function () { return {}; })]).then(function (rr) {
+    var m = rr[0], ac = aclParse(rr[1].acl);
     var on = function (k) { return V(m, k) == 'on' || V(m, k) == '1'; }, n = function (k, d) { var x = parseInt(V(m, k)); return isNaN(x) ? d : x; };
     return ok({ protocol: V(m, 'net_protocol') == 'UDP' ? 1 : 0, mode: V(m, 'net_mode') == 'server' ? 1 : 0, port: n('net_port', 8899), addr: V(m, 'net_ip'), backup: on('ip_backup_a'),
       max: n('tcp_ms', 24), timeout: n('tcp_to', 300), auth: V(m, 'tcp_pass') == '1',
-      dist: V(m, 'sockdisp_en') == 'on',
+      dist: V(m, 'sockdisp_en') == 'on', acl_mode: ac.mode, acl_dev: ac.dev, acl_ips: ac.ips,
       reg_type: V(m, 'app_regen') || 'off', reg_every: V(m, 'm2m_id_every') == 'on', reg_cloud_id: V(m, 'm2m_cloud_id'), reg_cloud_psw: V(m, 'm2m_cloud_psw'), reg_usr: V(m, 'm2m_reg_usr'),
       hb_on: V(m, 'heartbeat_en') == 'on', hb_dir: V(m, 'heartbeat_mode') || 'NET', hb_data: V(m, 'm2m_heartbdata_name'), hb_time: n('HeartBeat_Time', 30),
       af_on: V(m, 'autoframe_mode') == 'enable', af_time: n('AutoFrame_Time', 500), af_len: n('AutoFrame_Length', 1024) });
@@ -149,13 +172,16 @@ function sockSet(b) {
   if (b.protocol || !b.mode) o.net_ip = b.addr;                 // stock: the address is not used by a TCP server
   if (!b.protocol && b.mode) o.tcp_ms = String(b.max);
   o.sockdisp_en = b.dist ? 'on' : 'off';
+  var acl = b.protocol && b.mode;
+  if (acl && !aclOk(b.acl_ips)) return Promise.resolve({ status: 200, data: { ok: false, error: 'allowed IPs: up to 10 valid IPv4 addresses' } });
+  if (acl && b.acl_mode && !b.acl_ips.length) return Promise.resolve({ status: 200, data: { ok: false, error: 'Specify IP Address needs at least one allowed IP' } });
   if (b.reg_cloud_psw.length > 8 || b.reg_usr.length > 80) return Promise.resolve({ status: 200, data: { ok: false, error: 'registration text too long' } });
   if (b.hb_on && (!inr(b.hb_time, 1, 65535) || !/^([0-9a-fA-F]{2}){1,20}$/.test(b.hb_data))) return Promise.resolve({ status: 200, data: { ok: false, error: 'heartbeat: hex data (1-20 bytes) and 1-65535 s' } });
   if (b.af_on && (!inr(b.af_time, 100, 10000) || !inr(b.af_len, 16, 4096))) return Promise.resolve({ status: 200, data: { ok: false, error: 'autoframe: 100-10000 ms, 16-4096 bytes' } });
   o.app_regen = b.reg_type; o.m2m_id_first = b.reg_every ? 'off' : 'on'; o.m2m_id_every = b.reg_every ? 'on' : 'off'; o.m2m_cloud_id = b.reg_cloud_id; o.m2m_cloud_psw = b.reg_cloud_psw; o.m2m_reg_usr = b.reg_usr;
   o.heartbeat_en = b.hb_on ? 'on' : 'off'; o.heartbeat_mode = b.hb_dir; if (b.hb_on) { o.m2m_heartbdata_name = b.hb_data.toUpperCase(); o.HeartBeat_Time = String(b.hb_time); }
   o.autoframe_mode = b.af_on ? 'enable' : 'disable'; if (b.af_on) { o.AutoFrame_Time = String(b.af_time); o.AutoFrame_Length = String(b.af_len); }
-  return S('app_config.html', ' Application Setting', o).then(function (r) { return r ? ok({ effect: 'restart' }) : bad('save'); });
+  return S('app_config.html', ' Application Setting', o).then(function (r) { return r && acl ? aclSave(b) : r; }).then(function (r) { return r ? ok({ effect: 'restart' }) : bad('save'); });
 }
 
 // ---- Modbus polling: the switch and the job text are two stock settings (see docs/MODBUS.md) ----
@@ -461,7 +487,7 @@ function updateMqttDeviceDropdowns() { }
 // ---- engine values and Power Meter reset: /EN/vals.html (handler in the flash code, reads the engine's RAM; see src/uipage.c) ----
 // lines: E (engine not running) | R,seq,unit,result | J,id,unit,type,ok,hex (value bytes little-endian; id = job index + 1)
 function valsParse(t) {
-  var o = { run: true, jobs: [], r: null, peers: [], conns: [] };
+  var o = { run: true, jobs: [], r: null, peers: [], conns: [], clients: [] };
   t.split('\n').forEach(function (l) {
     var x = l.split(',');
     if (l == 'E') o.run = false;
@@ -475,6 +501,8 @@ function valsParse(t) {
       if (f.length > 6) o.peers.push({ age: +x[1], name: f[0], mac: (f[1] || '').replace(/(..)(?!$)/g, '$1:').toUpperCase(), fw: f[2], lat: +f[3] || 0, lon: +f[4] || 0, port: +f[5] || 80, ip: f[6] });
     }
     else if (x[0] == 'C' && x.length > 7) o.conns.push({ kind: x[1], fd: +x[2], ip: x[3] == '0' ? '' : x[3], port: +x[4], rx: +x[5], tx: +x[6], age: +x[7] });   // Connection Monitor (conmon.js)
+    else if (x[0] == 'A') o.acl = l.slice(2);       // UDP server access control: the saved setting (udpacl.c)
+    else if (x[0] == 'Q' && x.length > 7) o.clients.push({ slot: +x[1], ip: x[2], port: +x[3], rx: +x[4], tx: +x[5], age: +x[6], rev: x[7] == '1' });   // one client slot of it
     else if (x[0] == 'R') o.r = { seq: +x[1], unit: +x[2], res: +x[3] };
     else if (x[0] == 'J' && x.length > 5) o.jobs.push({ id: +x[1], unit: +x[2], type: +x[3], ok: x[4] == '1', hex: x[5] });
   });

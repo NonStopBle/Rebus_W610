@@ -645,6 +645,7 @@ async function loadSocketConfig() {
         setVal('out_port', d.port); setVal('out_addr', d.addr || '');
         setVal('out_backup', d.backup ? 'YES' : 'NO'); setVal('out_max', d.max); setVal('out_timeout', d.timeout); setVal('out_auth', d.auth ? 'YES' : 'NO');
         setVal('sd_state', d.dist ? 'YES' : 'NO');
+        setVal('out_acl', d.acl_mode ? 'SPECIFY' : 'AUTO'); setVal('out_reply', d.acl_dev ? 'DEV' : 'SRC'); aclFill(d.acl_ips || []);
         setVal('reg_type', d.reg_type || 'off'); setVal('reg_manner', d.reg_every ? 'every' : 'first'); setVal('reg_cloud_id', d.reg_cloud_id || '');
         setVal('reg_cloud_psw', d.reg_cloud_psw || ''); setVal('reg_usr', d.reg_usr || '');
         setVal('hb_state', d.hb_on ? 'on' : 'off'); setVal('hb_dir', d.hb_dir || 'NET'); setVal('hb_data', d.hb_data || ''); setVal('hb_time', d.hb_time || 30);
@@ -967,6 +968,7 @@ async function saveConfig(type) {
                 port: parseInt(v('out_port')), addr: v('out_addr'), backup: v('out_backup') === 'YES',
                 max: parseInt(v('out_max')), timeout: parseInt(v('out_timeout')), auth: v('out_auth') === 'YES',
                 dist: v('sd_state') === 'YES',
+                acl_mode: v('out_acl') === 'SPECIFY', acl_dev: v('out_reply') === 'DEV', acl_ips: aclRead(),
                 reg_type: v('reg_type'), reg_every: v('reg_manner') === 'every', reg_cloud_id: v('reg_cloud_id'), reg_cloud_psw: v('reg_cloud_psw'), reg_usr: v('reg_usr'),
                 hb_on: v('hb_state') === 'on', hb_dir: v('hb_dir'), hb_data: v('hb_data'), hb_time: parseInt(v('hb_time')),
                 af_on: v('af_state') === 'enable', af_time: parseInt(v('af_time')), af_len: parseInt(v('af_len'))
@@ -1437,7 +1439,8 @@ function toggleTcpUdpUI() {
 function toggleOutboundFields() {
     const v = id => document.getElementById(id)?.value;
     const udp = v('out_proto') === 'UDP', srv = v('out_mode') === 'SERVER', show = (id, on) => { const e = document.getElementById(id); if (e) e.style.display = on ? 'block' : 'none'; };
-    show('grp_out_addr', udp || !srv); show('grp_out_backup', udp || !srv);   // stock: no address for a TCP server
+    show('grp_out_addr', !srv); show('grp_out_backup', !srv);   // stock: no address for a server (TCP or UDP)
+    show('grp_out_acl', udp && srv); show('grp_out_reply', udp && srv); show('grp_out_allow', udp && srv && v('out_acl') === 'SPECIFY');
     show('grp_out_max', !udp && srv); show('grp_out_timeout', !udp); show('grp_out_auth', !udp && srv);
     const rt = v('reg_type'), hb = v('hb_state') === 'on', af = v('af_state') === 'enable';
     show('grp_reg_manner', rt && rt !== 'off' && rt !== 'cloud'); show('grp_reg_cloud_id', rt === 'cloud'); show('grp_reg_cloud_psw', rt === 'cloud'); show('grp_reg_usr', rt === 'usr');

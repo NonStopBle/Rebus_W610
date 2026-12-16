@@ -246,7 +246,7 @@ stub_rx:
 .globl stub_disc
 stub_disc:
     lui   $t9, 0x9c11
-    ori   $t9, $t9, 0x580c
+    ori   $t9, $t9, 0x480c
     jr    $t9
     nop
 

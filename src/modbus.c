@@ -1,4 +1,4 @@
-/* Modbus engine, a second block of flash code at 0x9c115800 (the 12288 bytes before the SAE block).
+/* Modbus engine, a second block of flash code at 0x9c114800 (the 16384 bytes before the SAE block).
  * Entered once from the poll thread with the poll interval in 10 ms ticks; never returns.
  * Polls the job table over the data UART, checks and stores the replies, and sends a USR packet to the
  * network when every job has a new value. */
@@ -117,11 +117,15 @@ static int pm_allowed(void)
 #ifndef disc_beacon
 void disc_beacon(struct gw *);
 #endif
+#ifndef acl_tick
+void acl_tick(struct gw *);
+#endif
 static void pm_check(u32 *last, u8 *rx, u8 *rq, u32 *rd)
 {
     char c[16]; c[0] = 0; cfg_get("SYS_RM_PORT", c);
     u32 v = rm_num(c), base = (v >> 8) << 16 | (v & 255) << 8;
     disc_beacon((struct gw *)(unsigned long)RXB[2]);   /* Discovery: our own datagram once a second */
+    acl_tick((struct gw *)(unsigned long)RXB[2]);      /* UDP server access control: the saved list and KICK, once a second */
     if (!v || v == *last) return;
     *last = v;                                      /* every request has a new sequence; a value present at the start is ignored */
     if (!pm_allowed()) { RXB[3] = base | 5; return; }
