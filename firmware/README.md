@@ -5,7 +5,8 @@ patched firmware also joins **WPA3-Personal** and **WPA2/WPA3 mixed** networks.
 
 | File | What it is |
 |---|---|
-| `usr_w610_wpa3.img` | **Current.** WPA3, Debug COM box, SA Query, deauth/disassoc check, fixed fallback to WPA2 login (2026-12-15). Byte-identical to what `./build.sh` makes |
+| `rebus_wifi_patch.img` | **Newest (2026-12-16).** Everything in the build of this repo: WPA3, Rebus web UI, Modbus panel, UDP access control, 256 sockets, split gzip UI, and the Wi-Fi TX corruption fix. Byte-identical to `./build.sh` output at commit `7fbb5cc`. Board-tested (0 of 120 corrupt Wi-Fi page fetches); power cycle not tested |
+| `usr_w610_wpa3.img` | Older build. WPA3, Debug COM box, SA Query, deauth/disassoc check, fixed fallback to WPA2 login (2026-12-15). Byte-identical to what `./build.sh` makes |
 | `usr_w610_wpa3_previous.img` | Build of 2026-12-14/15 morning (Debug COM, SA Query, but the fallback bug and no deauth check) |
 | `usr_w610_wpa3_no_debugcom.img` | Older build without the Debug COM box. Polls when Custom Heartbeat is "on" |
 | `usr_w610_stock.img` | Stock firmware, cut from our flash dump. Use it to go back |
@@ -89,3 +90,20 @@ Scripted version: [`../tools/device/flash_all.sh`](../tools/device/flash_all.sh)
 - SAE has no H2E and no anti-clogging token. Routers that require H2E will not work.
 
 Full investigation log: [`../docs/WPA3.md`](../docs/WPA3.md). How to patch it yourself: [`../docs/firmware_skill.md`](../docs/firmware_skill.md).
+
+## Wi-Fi driver bug fixed in `rebus_wifi_patch.img`
+
+Symptom: over Wi-Fi, big web responses (about 16% of the 52 KB page loads, 5% of the stock 48 KB page) had a
+66-byte run of the wrong bytes: a copy of the packet's own Ethernet+IP+TCP header. Wired never did, and TCP could
+not notice because the checksum is made after the overwrite.
+
+Cause: the stock Wi-Fi send function `rt_ecos_send` (0x80112c74) has a zero-copy shortcut. When a packet is a
+header mbuf plus one payload mbuf that lives in a shared cluster, and the cluster has room before the payload,
+it writes the 66-byte header into that room and queues the cluster itself. That room is the end of the previous
+segment's data, still in the socket send buffer and maybe still in the Wi-Fi queue (or needed for a
+retransmission). The previous segment's last 66 bytes are replaced by the next segment's header.
+Nothing checks whether the room is free. A small client window hides it because the previous segment has
+already left the queue.
+
+Fix: one word, `0x80112fb0` from `beqz v0` (0x1040ff9a) to `b` (0x1000ff9a), so this case always takes the normal
+copy path (about 1.4 KB copied per segment, no measurable cost). Details: commit `7fbb5cc`.
