@@ -23,13 +23,13 @@ words = [0x8023d494, 0x80009f34, 0x800201b8, 0x800177f4, 0x80028c38, 0x800207d8,
          0x800b8d00, 0x800b8908, 0x80017504, 0x80017508, 0x80017560, 0x80017564, 0x80017618, 0x8001761c, 0x80017798, 0x8001779c, 0x80017858, 0x8001785c, 0x80029ba0, 0x80029ba4, 0x80024ee8, 0x80025ce0, 0x800264c8, 0x80027014, 0x800277dc, 0x80027f50, 0x80112fb0]
 for i in diff:
     v = i + 0x80000400
-    assert (0x8001a00c <= v < 0x8001a498 or 0x2024c1 <= i < 0x2024c1 + 400000 or 0x2049b4 <= i < 0x2049b4 + 6000 or 0x20ab54 <= i < 0x20ab54 + 4932 or 0x1f2c68 <= i < 0x1f2c68 + 143375 or 0x217394 <= i < 0x217394 + 89 * 28 or 0x800115c0 <= v < 0x800115d0 or 0x1b81f8 <= i < 0x1b8208 or 0x1b82c0 <= i < 0x1b82d0 or 0x1b82ac <= i < 0x1b82ba or v & ~3 in words or any(o <= i < o + n for o, n in (map(int, l.split()) for l in open('pages.txt')))), ('unexpected change', hex(v))
+    assert (0x8001a00c <= v < 0x8001a498 or 0x2024c1 <= i < 0x2024c1 + 400000 or 0x2049b4 <= i < 0x2049b4 + 6000 or 0x20ab54 <= i < 0x20ab54 + 4932 or 0x1f2c68 <= i < 0x1f2c68 + 143375 or 0x217394 <= i < 0x217394 + 89 * 28 or 0x800115c0 <= v < 0x800115d0 or 0x217d6c <= i < 0x217d6c + 112 or 0x1b9854 <= i < 0x1b9854 + 9 or 0x1b81f8 <= i < 0x1b8208 or 0x1b82c0 <= i < 0x1b82d0 or 0x1b82ac <= i < 0x1b82ba or 0x1b7f04 <= i < 0x1b7f04 + 14 or v & ~3 in words or any(o <= i < o + n for o, n in (map(int, l.split()) for l in open('pages.txt')))), ('unexpected change', hex(v))
 assert new[0x8001a3d8 - 0x80000400:0x8001a46c - 0x80000400] == bytes(0x94), 'serial ring not zero'
 assert new[0x8001a470 - 0x80000400:0x8001a498 - 0x80000400] == bytes(0x28), 'RAM data area not zero' 
 print('unpacked size', len(new), '(same as stock); diff', hex(diff[0]+0x80000400), '-', hex(diff[-1]+0x80000400))
 assert img[0xc8800:] == open('flash.bin', 'rb').read(), 'flash code'
 mb = open('modbus.bin', 'rb').read()
-assert img[0xc8800 - 0x4000:0xc8800 - 0x4000 + len(mb)] == mb and img[0xc8800 - 0x4000 + len(mb):0xc8800] == b'\xff' * (0x4000 - len(mb)), 'modbus block'
+assert img[0xc8800 - 0x4800:0xc8800 - 0x4800 + len(mb)] == mb and img[0xc8800 - 0x4800 + len(mb):0xc8800] == b'\xff' * (0x4800 - len(mb)), 'modbus block'
 assert 0x50000 + 0xc8800 == 0x118800
 open('upload_join.img', 'wb').write(img)
 print('upload_join.img', len(img), 'bytes')

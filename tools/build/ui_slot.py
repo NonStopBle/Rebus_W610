@@ -46,7 +46,7 @@ assert _walk(blob1) == ui_full and _walk(blob2) == ui2_full
 ui_blob = blob1 + blob2
 ui_lz = ui_blob
 UI_RES = (len(ui_blob) + 3) & ~3                 # bytes kept in flash, just before the Modbus block
-UI_AT_BODY = 0xC8800 - 64 - 0x4000 - UI_RES      # offset in the uImage body (patch_join.py puts the blob there)
+UI_AT_BODY = 0xC8800 - 64 - 0x4800 - UI_RES      # offset in the uImage body (patch_join.py puts the blob there)
 UI_PTR = 0xBC000000 + 0x50000 + 64 + UI_AT_BODY + 4   # flash is mapped uncached at 0xBC000000 + flash offset
 UI_PTR2 = UI_PTR + len(blob1)
 import subprocess
@@ -81,6 +81,20 @@ _put(_t + _vi*28 + 12, struct.pack('<I', 9)); _put(_t + _vi*28 + 16, struct.pack
 _ui2i = _names.index('/EN/set_lang_en.html'); assert _ui2i == 48 and _tab[_ui2i][3] == 1
 _put(_tab[_ui2i][0] - UI_LOAD, b'/EN/usr2.html\0')
 _put(_t + _ui2i*28 + 12, struct.pack('<I', 9)); _put(_t + _ui2i*28 + 16, struct.pack('<I', UI_PTR2)); _put(_t + _ui2i*28 + 4, struct.pack('<I', _ui_handler))
+# job image upload: the do_cmd command table (0x8021816c .. 0x802181dc, 8 bytes: name pointer, handler) loses LOAD_CERT (certificate load, nothing opens it) to JOBS_BIN, handler jobs_upload (src/uipage.c)
+_jobs_handler = int(subprocess.check_output(['mipsel-linux-gnu-nm', 'modbus.elf']).decode().split(' T jobs_upload')[0].split('\n')[-1].split()[0], 16)
+assert _jobs_handler >> 16 == 0x9c11, hex(_jobs_handler)
+_ci = [i for i in range(14) if _str(struct.unpack('<I', new[0x8021816c - UI_LOAD + i*8:0x8021816c - UI_LOAD + i*8 + 4])[0]) == 'LOAD_CERT']; assert len(_ci) == 1
+_ce = 0x8021816c - UI_LOAD + _ci[0]*8
+_put(struct.unpack('<I', new[_ce:_ce + 4])[0] - UI_LOAD, b'JOBS_BIN\0')               # in place, 8 characters fit the old 9
+_put(_ce + 4, struct.pack('<I', _jobs_handler))
+# the saved job image, read back: /EN/jobs.html is a dead entry (31 of them hold no page since the Chinese run was merged into entry 0) given a name again and flags 9,
+# page pointer = the flash sector (the handler ignores it), handler jobs_page (src/jobs_up.c)
+_jp = int(subprocess.check_output(['mipsel-linux-gnu-nm', 'modbus.elf']).decode().split(' T jobs_page')[0].split('\n')[-1].split()[0], 16)
+assert _jp >> 16 == 0x9c11, hex(_jp)
+_ji = 1; assert len(_str(_tab[_ji][0])) >= 13 and _tab[_ji][2] == 1 * 0 + _tab[_ji][2]
+_put(_tab[_ji][0] - UI_LOAD, b'/EN/jobs.html\0')
+_put(_t + _ji*28, struct.pack('<I', _tab[_ji][0])); _put(_t + _ji*28 + 12, struct.pack('<I', 9)); _put(_t + _ji*28 + 16, struct.pack('<I', 0xBC1FF000)); _put(_t + _ji*28 + 4, struct.pack('<I', _jp))
 print('second script', len(ui2_full), 'bytes, LZMA', len(blob2), 'at', hex(UI_PTR2))
 print('UI in flash', len(ui_full), 'bytes, LZMA', len(ui_lz), 'at', hex(UI_PTR), 'handler', hex(_ui_handler))
 # the main page: /index.htm (entry 0, which is what "/" asks for) is the UI itself, the same XIP page as /EN/usr.html: no redirect, no second page

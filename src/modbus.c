@@ -1,4 +1,4 @@
-/* Modbus engine, a second block of flash code at 0x9c114800 (the 16384 bytes before the SAE block).
+/* Modbus engine, a second block of flash code at 0x9c114000 (the 18432 bytes before the SAE block).
  * Entered once from the poll thread with the poll interval in 10 ms ticks; never returns.
  * Polls the job table over the data UART, checks and stores the replies, and sends a USR packet to the
  * network when every job has a new value. */
@@ -9,6 +9,14 @@
 #ifndef HOST
 #define RAM          ((volatile struct ram *)RAM_ADDR)
 #define to_net       FN(void, 0x9c118800 + 76, const u8 *, int)
+#define fw_free      FN(void, 0x801a3500, void *)
+#endif
+/* The job image (jobs.h): in the own flash sector, read where flash is mapped. The PC test supplies its own. */
+#ifdef HOST
+const u8 *jimg_get(void);
+#define JIMG() jimg_get()
+#else
+#define JIMG() ((const u8 *)0xBC1FF000)
 #endif
 #define RXD          ((volatile u8 *)(RXB + 4))     /* 128 bytes at rxb + 16 */
 #define RXMAX 300
@@ -56,50 +64,6 @@ static int pm_reset(u8 unit, u8 *rx, u8 *rq, u32 *rd)
     send(rq, mb_request(rq, unit, 16, PM_CMD, 2, d));
     len = receive(rx, mb_expect(16, 2), 30, rd);
     return mb_reply(unit, 16, 2, rx, len, &p, &pn) == E_OK ? 1 : 4;
-}
-/* Jobs from text: "slave,func,addr,count,type[,every[,value[,live]]];..." (decimal; type = USR number 0-10; every in
- * 10 ms ticks, default the poll interval; an empty slave, function, count or type is the one of the job before, so a device of one type is "13,3,3203,4,7;,,3059,2,9;,,3083"; function 5, 6, 15, 16 write `value` (every 0 = once); live 1 = send this value
- * in its own packet as soon as it is read). "L2,3[,every]" copies job 2 (counting from 0) for slave 3.
- * "G<first>,<count>,<every>,<slave>[,<slave>...]" is "Copy Registers From": the read jobs first .. first + count - 1 (a whole device, counting
- * from 0) again for each slave, under the register ids of the source (job_copy_dev); an empty <every> keeps the source's intervals. */
-static void load(struct mjob *t, const char *s, u32 ticks)
-{
-    long pv[5];                              /* the last plain job: an empty slave, function, count or type repeats it */
-    for (int i = 0; i < 5; i++) pv[i] = -1;
-    while (*s) {
-        int link = 0, k = 0; long f[8];
-        for (int i = 0; i < 8; i++) f[i] = -1;
-        if (*s == 'G' || *s == 'g') {
-            long g[3] = {-1, -1, -1}, sl = -1, lo = -1; int c = 0;
-            for (s++;; s++) {
-                if (*s >= '0' && *s <= '9') { if (c < 3) g[c] = (g[c] < 0 ? 0 : g[c]) * 10 + *s - '0'; else sl = (sl < 0 ? 0 : sl) * 10 + *s - '0'; }
-                else if (*s == '-' && c >= 3 && sl >= 0) { lo = sl; sl = -1; }          /* "a-b": the slaves a to b */
-                else if (*s == ',' || *s == ';' || !*s) {
-                    if (lo < 0) lo = sl;
-                    for (long u = lo; sl >= 0 && u <= sl && u < 256; u++) job_copy_dev(t, g[0], g[1], u, g[2]);     /* one device per slave id; a wrong one is skipped */
-                    sl = -1; lo = -1;
-                    if (*s != ',') break;
-                    c++;
-                }
-            }
-            if (*s == ';') s++;
-            continue;
-        }
-        if (*s == 'L' || *s == 'l') { link = 1; s++; }
-        for (; *s && *s != ';'; s++) {
-            if (*s >= '0' && *s <= '9') f[k] = (f[k] < 0 ? 0 : f[k]) * 10 + *s - '0';
-            else if (*s == ',' && k < 7) k++;
-        }
-        if (*s == ';') s++;
-        if (link) job_link(t, f[0], f[1], f[2] < 0 ? ticks : f[2]);
-        else {
-            for (int i = 0; i < 5; i++) if (i != 2) { if (f[i] < 0) f[i] = pv[i]; else pv[i] = f[i]; }
-            int j = job_add(t, f[0], f[1], f[2], f[3], f[5] < 0 ? ticks : f[5], f[4]);
-            if (j < 0) continue;
-            t[j].live = f[7] > 0;
-            for (int b = 0; b < 4; b++) t[j].val[b] = f[6] < 0 ? 0 : f[6] >> (8 * b);      /* the value of a write */
-        }
-    }
 }
 /* The Power Meter reset request, checked about once a second. The page writes `seq << 8 | unit` to SYS_RM_PORT (a stock setting nothing else uses)
  * and the settings of the panel to SYS_RM_IP as "unit.brand.model.allow" (4 numbers, a valid IP address to the stock setter).
@@ -182,59 +146,62 @@ static void gw_run(struct gw *g, u8 *rx, u8 *out, u8 *rq, u32 *rd)
     }
 }
 static void zero(void *p, int n) { for (u8 *q = p; n--;) *q++ = 0; }
-static void cfg_copy(char *d, const char *s) { while ((*d++ = *s++)); }
-/* Debug COM: the 'd' flag in the header. */
-static int hflag(const char *c, char f)
+__attribute__((noinline)) static int cmp(const u8 *a, const u8 *b, int n) { while (n-- > 0) if (*a++ != *b++) return 1; return 0; }
+__attribute__((noinline)) static void cpy(u8 *d, const u8 *s, int n) { while (n-- > 0) *d++ = *s++; }
+/* A heap block; without memory the engine cannot work and waits (the stock firmware goes on). */
+static void *heap(u32 n) { void *p = fw_malloc(n); if (!p) for (;;) thread_delay(1000, 0); return p; }
+/* No jobs to poll: only the Power Meter request is served. */
+static void idle(struct gw *g, u32 *last, u8 *rx, u8 *rq, u32 *rd) { for (;;) { thread_delay(100, 0); g->up++; pm_check(last, rx, rq, rd); } }
+/* A table of the given capacity, or 0. */
+static struct mtab *tab_new(int j, int d, int v)
 {
-    for (; *c >= '0' && *c <= '9'; c++);
-    for (; *c && *c != ' '; c++) if (*c == f) return 1;
-    return 0;
+    struct mtab *t = heap(tab_size(j, d, v));
+    tab_init(t, j, d, v);
+    return t;
 }
-/* Header of the job text: "<ms>[s][t][g][b][d] <jobs>". d = Debug COM (see modbus_run). s = SINGLE, t = Transparent Package, g = Modbus RTU <-> TCP bridge,
- * b = Live apply blocked (a changed text is used only after a restart). */
-static void hdr(const char *c, const char **jobs, int *ms, int *batch, int *tr, int *br, int *blk)
+/* The text of vals.html is built in this buffer (uipage.c): 36 bytes a job and the fixed lines. */
+static void vbuf_new(struct gw *g, int jobs)
 {
-    int n = 0; *batch = 1; *tr = *br = *blk = 0;
-    for (; *c >= '0' && *c <= '9'; c++) n = n * 10 + *c - '0';
-    for (; *c && *c != ' '; c++) { if (*c == 's') *batch = 0; if (*c == 't') *tr = 1; if (*c == 'g') *br = 1; if (*c == 'b') *blk = 1; }
-    if (*c == ' ') c++;
-    *ms = n; *jobs = c;
+    g->vbuf = heap(VBUF_SZ(jobs));
 }
+#define room(n, extra) ((n) + (n) / 2 + (extra))     /* capacity for n: half as much again, so a live change that grows a little still fits */
 
 __attribute__((section(".text.run")))
 void modbus_run(u32 ticks)
 {
-    struct mjob *t = fw_malloc(sizeof(struct mjob) * JOBS_MAX);
-    u8 *rx = fw_malloc(RXMAX + 16), *pk = fw_malloc(PACK_MAX), *rq = fw_malloc(16 + 2 * WR_REGS);
+    u8 *rx = heap(RXMAX + 16), *rq = heap(16 + 2 * WR_REGS), *pk;
     u32 now = 0, rd = 0, got[(JOBS_MAX + 31) / 32]; u8 flip = 0, wd[2 * WR_REGS];
     int batch = 1, transparent = 0, bridge = 0;
-    if (!t || !rx || !pk || !rq) for (;;) thread_delay(1000, 0);
-    zero(t, sizeof(struct mjob) * JOBS_MAX); zero(got, sizeof got);
-    struct gw *g = fw_malloc(sizeof(struct gw));
-    if (!g) for (;;) thread_delay(1000, 0);
-    zero(g, sizeof(struct gw));
-    g->jobs = (u32)(unsigned long)t;
+    struct gw *g = heap(sizeof(struct gw));
+    char *cfg = heap(96);                      /* short settings */
+    zero(got, sizeof got); zero(g, sizeof(struct gw));
     RXB[2] = (u32)(unsigned long)g;                 /* the page handler vals_page (uipage.c) reads the job table through this, gw_write the bridge state */
     u32 last = 0, chk = 0, dlast = 0; int dbg = 0, linked = 0, seen = 0;
-    char *cfg = fw_malloc(CFGMAX);                  /* the job text can be longer than the 85 bytes of the short settings */
-    if (!cfg) for (;;) thread_delay(1000, 0);
     cfg[0] = 0;
     cfg_get("M2M_NET2_PORT", cfg); g->disc = !fw_strcmp(cfg, "5501");   /* Socket B on 5501 = Discovery (read at the start) */
     cfg[0] = 0;
     cfg_get("SYS_RM_PORT", cfg); last = rm_num(cfg);   /* Power Meter reset trigger: remember the value so a reboot does not repeat it */
     if (!ticks) {                                   /* Modbus polling is off: the serial data is a transparent bridge; only the Power Meter request is served */
-        for (;;) { thread_delay(100, 0); g->up++; pm_check(&last, rx, rq, &rd); }
+        vbuf_new(g, 0);
+        idle(g, &last, rx, rq, &rd);
     }
-    cfg[0] = 0;
-    cfg_get("M2M_MODPOLLT", cfg);                   /* "<ms> <jobs>" saved by the Modbus panel of the application page */
-    const char *js; int blocked, ms;
-    dbg = hflag(cfg, 'd'); dlast = RAM->wr;         /* Debug COM: only events after the start */
-    hdr(cfg, &js, &ms, &batch, &transparent, &bridge, &blocked);
-    if (bridge) gw_run(g, rx, pk, rq, &rd);       /* does not return; no jobs are polled */
-    load(t, js, ticks);
-    if (!t[0].used) for (;;) { thread_delay(100, 0); g->up++; pm_check(&last, rx, rq, &rd); }   /* no job saved: idle, serial data keeps going to the network */
-    char *cur = fw_malloc(CFGMAX);                  /* the text the jobs were made from, to see a change */
-    if (cur) cfg_copy(cur, cfg);
+    const u8 *im = JIMG(); int il = jimg_len(im, JIMG_MAX);
+    if (!il) { vbuf_new(g, 0); idle(g, &last, rx, rq, &rd); }   /* no valid job image saved: idle, serial data keeps going to the network */
+    u8 hd[JIMG_HDR]; int blocked = im[10] & JF_BLOCK;
+    cpy(hd, im, JIMG_HDR);
+    dbg = im[10] & JF_DEBUG; dlast = RAM->wr;        /* Debug COM: only events after the start */
+    batch = !(im[10] & JF_SINGLE); transparent = (im[10] & JF_TRANS) != 0; bridge = (im[10] & JF_BRIDGE) != 0;
+    if (bridge) { pk = heap(RXMAX + 16); vbuf_new(g, 0); gw_run(g, rx, pk, rq, &rd); }   /* does not return; no jobs are polled */
+    /* Load the jobs into a table of full size first, then keep a table of the size they need: the memory goes to the jobs of this config. */
+    struct mtab *t = tab_new(JOBS_MAX, DEFS_MAX, VALS_MAX), *sc = t;
+    job_load_img(t, im);
+    t = tab_new(room(sc->nj, 16) > JOBS_MAX ? JOBS_MAX : room(sc->nj, 16), room(sc->nd, 8), room(sc->nv, 32));
+    fw_free(sc);
+    job_load_img(t, im);                            /* the same jobs again, now in the table that fits them */
+    pk = heap(pack_max(t->jmax));
+    vbuf_new(g, t->jmax);
+    g->jobs = (u32)(unsigned long)t;
+    if (!t->nj) idle(g, &last, rx, rq, &rd);   /* no job in the image: idle, serial data keeps going to the network */
     RXB[0] = 1;                                     /* serial thread: give received bytes to us, not the network */
 
     for (;;) {
@@ -242,21 +209,29 @@ void modbus_run(u32 ticks)
         now++;
         if (++chk >= 100) {
             chk = 0; g->up++; pm_check(&last, rx, rq, &rd);
-            if (cur) {                              /* Live apply: about once a second look at the saved job text; a change is loaded without a restart */
-                cfg[0] = 0; cfg_get("M2M_MODPOLLT", cfg);
-                dbg = hflag(cfg, 'd');              /* Debug COM switches live */
-                if (fw_strcmp(cfg, cur)) {
-                    const char *nj; int nb, nt, ng, nk, nm;
-                    hdr(cfg, &nj, &nm, &nb, &nt, &ng, &nk);
-                    if (!blocked && !nk && !ng && nm) {   /* blocked ('b' in the running or the new text) or a switch to the bridge/off: only at the next start */
-                        cfg_copy(cur, cfg); blocked = nk;
-                        batch = nb; transparent = nt; ticks = (nm + 5) / 10; if (!ticks) ticks = 20;
-                        zero(t, sizeof(struct mjob) * JOBS_MAX); zero(got, sizeof got);
-                        load(t, nj, ticks);
+            im = JIMG();
+            int same = !cmp(im, hd, JIMG_HDR);
+            int nl = same ? 0 : jimg_len(im, JIMG_MAX);   /* a header that differs but does not check (erased or half written sector): wait */
+            if (nl) {                               /* Live apply: about once a second look at the image; a changed one is loaded without a restart */
+                dbg = im[10] & JF_DEBUG;            /* Debug COM switches live */
+                u32 nms = jle(im + 8, 2); u32 nticks = (nms + 5) / 10;
+                if (!blocked && !(im[10] & JF_BLOCK) && !(im[10] & JF_BRIDGE) && nms) {   /* blocked (flag in the running or the new image) or a switch to the bridge/off: only at the next start */
+                    u32 sz = tab_size(t->jmax, t->dmax, t->vmax); u8 *bk = fw_malloc(sz);       /* the running table, to put back when the new image does not fit */
+                    if (bk) cpy(bk, (u8 *)t, sz);
+                    tab_reset(t); zero(got, sizeof got);
+                    job_load_img(t, im);
+                    if (t->full) {                  /* more jobs than the table of this start holds: keep the old ones, a restart makes room */
+                        if (bk) cpy((u8 *)t, bk, sz);
+                        blocked = 1; g->pend = 1;
+                    } else {
+                        cpy(hd, im, JIMG_HDR);      /* this image is the one running now */
+                        blocked = (im[10] & JF_BLOCK) != 0;
+                        batch = !(im[10] & JF_SINGLE); transparent = (im[10] & JF_TRANS) != 0; ticks = nticks ? nticks : 20;
                         g->pend = 0;
-                    } else g->pend = 1;             /* the web page shows "restart needed"; the flag lives in RAM, so a power cycle clears it */
-                } else g->pend = 0;
-            }
+                    }
+                    if (bk) fw_free(bk);
+                } else g->pend = 1;                 /* the web page shows "restart needed"; the flag lives in RAM, so a power cycle clears it */
+            } else if (same) g->pend = 0;
         }
         if (dbg && chk == 0 && RAM->wr != dlast) {  /* Debug COM: each new status code of the WPA3/SAE ring (join.c say()) goes out as a broadcast read
                                                      * of register <code> (slave 0, nobody answers); between two exchanges, so it never overlaps a poll */
@@ -271,8 +246,8 @@ void modbus_run(u32 ticks)
         if (i < 0) continue;
         u16 idx[GROUP_MAX], start, count;
         int n = job_group(t, i, now, idx, &start, &count, batch);
-        u8 slave = t[i].slave, func = t[i].func;
-        job_wdata(&t[i], wd);
+        u8 slave = t->job[i].slave, func = job_def(t, i)->func;
+        job_wdata(t, i, wd);
 
         drain(&rd);
         int q = mb_request(rq, slave, func, start, count, wd);
@@ -281,18 +256,18 @@ void modbus_run(u32 ticks)
         int len = receive(rx, mb_expect(func, count), 30, &rd);
         const u8 *d; int dn;
         int e = mb_reply(slave, func, count, rx, len, &d, &dn);
-        if (!IS_READ(func) && !t[i].interval) t[i].used = 0;        /* a write with every 0 is done once */
+        if (!IS_READ(func) && !job_def(t, i)->interval) t->job[i].used = 0;        /* a write with every 0 is done once */
         if (e == E_OK && transparent) { to_net(rx, len); continue; } /* Transparent Package: the reply as it came */
         for (int m = 0; m < n; m++) {
             int k = idx[m];
-            if (e == E_OK) job_store(t, k, start, d, dn); else t[k].ok = 0;
+            if (e == E_OK) job_store(t, k, start, d, dn); else t->job[k].ok = 0;
             if (e == E_OK) { got[k >> 5] |= 1u << (k & 31); seen = 1; }
-            if (e == E_OK && t[k].live) to_net(pk, job_pack(t, flip ^= 1, fw_time(0), pk, k));   /* live job: its own packet */
+            if (e == E_OK && t->job[k].live) to_net(pk, job_pack(t, flip ^= 1, fw_time(0), pk, k));   /* live job: its own packet */
         }
         /* a packet when every job has a new value since the last one */
         int all = 0;
-        for (int k = 0; k < JOBS_MAX; k++)
-            if (t[k].used && IS_READ(t[k].func) && !t[k].live) { if (!(got[k >> 5] >> (k & 31) & 1)) { all = 0; break; } all = 1; }
+        for (int k = 0; k < t->nj; k++)
+            if (t->job[k].used && IS_READ(job_def(t, k)->func) && !t->job[k].live) { if (!(got[k >> 5] >> (k & 31) & 1)) { all = 0; break; } all = 1; }
         if (all && !transparent) {
             to_net(pk, job_pack(t, flip ^= 1, fw_time(0), pk, -1));
             zero(got, sizeof got);

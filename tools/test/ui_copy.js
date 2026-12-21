@@ -35,7 +35,7 @@ async function open() {
     fc.querySelector('.d-uid').value = '4'; fc.querySelector('.d-uid').dispatchEvent(new w.Event('input', { bubbles: true }));
     assert(rows(fc).every(r => r.querySelector('.mirror-uid').value == '4'), 'the mirror shows the follower\'s Unit ID');
     await w.saveModbus(); let t = (await state()).ModbusPoll_Time; console.log(t);
-    assert(/G0,2,,4$/.test(t), 'followers come last: ' + t);
+    assert(/;F0,4,\d+;F1,4,\d+$/.test(t), 'followers come last (the fake board shows the image as text): ' + t);
     // ---- the rules of Rebus ----
     alerts = []; w.delDevice(first); assert(alerts.length == 1 && /follow/.test(alerts[0]) && d.getElementById('dev-' + first), 'the followed device cannot be deleted while it has followers');
     fc.querySelector('.d-uid').value = '1'; await w.saveModbus(); assert(/also the Unit ID/.test($('status_app_modbus').innerText), $('status_app_modbus').innerText); assert.strictEqual((await state()).ModbusPoll_Time, t, 'refused: nothing saved');
@@ -56,20 +56,20 @@ async function open() {
     assert.strictEqual(reg.length, 6, 'one entry per read register: 2 + 1 + 1 own, 2 of the follower');
     // ---- DUP of a follower is another follower; unlinking gives an empty device ----
     w.duplicateDevice(fl.id.replace('dev-', '')); assert.strictEqual(cards().length, 5); const dup = cards()[4]; assert.strictEqual(dup.dataset.linkedTo, fl.dataset.linkedTo); assert.strictEqual(dup.querySelector('.d-uid').value, '5');
-    await w.saveModbus(); t = (await state()).ModbusPoll_Time; assert(/G0,2,,4,5$/.test(t), t);
+    await w.saveModbus(); t = (await state()).ModbusPoll_Time; assert(/;F0,4,\d+;F1,4,\d+;F0,5,\d+;F1,5,\d+$/.test(t), t);
     w.copyDeviceRegisters(dup.id.replace('dev-', ''), ''); assert(!dup.dataset.linkedTo && rows(dup).length == 1 && !dup.classList.contains('linked'));
-    w.delDevice(dup.id.replace('dev-', '')); await w.saveModbus(); assert(/G0,2,,4$/.test((await state()).ModbusPoll_Time));
+    w.delDevice(dup.id.replace('dev-', '')); await w.saveModbus(); assert(/;F0,4,\d+;F1,4,\d+$/.test((await state()).ModbusPoll_Time));
     // ---- the point of it all: 14 registers x 11 meters is 14 registers of text, not 154 ----
     d.getElementById('modbusDevicesContainer').innerHTML = '';
     const regs = Array.from({ length: 14 }, (_, i) => ({ id: i + 1, name: 'R' + i, func: 3, uid: 1, addr: 3000 + 2 * i, qty: 2, type: 'FLOAT32' }));
     const src = w.createNewDevice({ id: 1, name: 'PM2200', mode: 'SINGLE', interval: 1000, regs });
     for (let k = 0; k < 10; k++) w.createNewDevice({ id: 100 + k, name: 'PM' + k, mode: 'SINGLE', interval: 1000, uid: k + 2, linkedTo: src });
     assert.strictEqual(cards().length, 11); assert(cards().slice(1).every(c => c.dataset.linkedTo == '1' && rows(c).length == 14));
-    assert.strictEqual(w.JOBTEXT_MAX, 255); w.JOBTEXT_MAX = 100; await w.saveModbus(); assert(/of 100 characters/i.test($('status_app_modbus').innerText), 'the limit is enforced: ' + $('status_app_modbus').innerText);
-    w.JOBTEXT_MAX = 255; await w.saveModbus(); t = (await state()).ModbusPoll_Time; console.log(t.length, t);
-    const back = w.jobsParse(t).jobs; assert.strictEqual(back.length, 14 * 11, '154 jobs on the board from 14 stored registers');
-    assert(/;G0,14,,2-11$/.test(t), 'one G token for ten meters'); assert.strictEqual(back.filter(j => j.src != null).length, 140);
-    assert(t.length <= 255 && t.length < 14 * 14 + 40, 'the text is the 14 registers plus one token, not 11 times that');
+    assert.strictEqual(w.JIMG_MAX, 4096); w.JIMG_MAX = 100; await w.saveModbus(); assert(/of 100 bytes/i.test($('status_app_modbus').innerText), 'the limit is enforced: ' + $('status_app_modbus').innerText);
+    w.JIMG_MAX = 4096; await w.saveModbus(); t = (await state()).ModbusPoll_Time;
+    const img = new Uint8Array(await (await fetch(base + '/EN/jobs.html')).arrayBuffer()), back = w.jimgParse(img).jobs; assert.strictEqual(back.length, 14 * 11, '154 jobs on the board from 14 stored registers');
+    assert.strictEqual(back.filter(j => j.src != null).length, 140);
+    console.log('image', img.length, 'bytes'); assert(img.length < 14 * 25 + 14 * 11 + 120, 'the image is the 14 registers plus ten links, not 11 times that');
     console.log('ui_copy OK');
   } catch (e) { console.error(e); process.exitCode = 1; } finally { fb.kill(); setTimeout(() => process.exit(process.exitCode || 0), 100); }
 })();

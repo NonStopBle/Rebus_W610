@@ -374,7 +374,7 @@ assert lzma.LZMADecompressor(format=lzma.FORMAT_ALONE).decompress(bytes(c)) == n
 body = body[:STUB] + bytes(c)
 # code that stays in flash
 AT = 0xC8800 - 64
-MB = 0x4000                      # Modbus block: the bytes just before the flash code (modbus.ld)
+MB = 0x4800                      # Modbus block: the bytes just before the flash code (modbus.ld)
 mb = open('modbus.bin', 'rb').read()
 assert len(mb) <= MB and mb[:4] == b'SUBM', 'modbus block'
 print('image', len(body), 'limit', AT - MB - UI_RES)

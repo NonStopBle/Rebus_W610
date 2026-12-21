@@ -184,71 +184,123 @@ function sockSet(b) {
   return S('app_config.html', ' Application Setting', o).then(function (r) { return r && acl ? aclSave(b) : r; }).then(function (r) { return r ? ok({ effect: 'restart' }) : bad('save'); });
 }
 
-// ---- Modbus polling: the switch and the job text are two stock settings (see docs/MODBUS.md) ----
+// ---- Modbus polling: the jobs live in the job image in the board's own flash sector (src/jobs.h, src/jobs_up.c); the switch is the stock setting modbuspoll_en ----
 var JOBS_MAX = 900;                          // jobs in the board's table (src/jobs.h)
-// text = "<ms>[s][t] slave,func,addr,count,type[,every[,value[,live]]];...  and  L<job>,<slave>[,every]  and  G<first>,<count>,<every>,<slave>,..."
-function jobsParse(text) {
-  var p = (text || '200').split(' '), d = parseInt(p[0]) || 200, J = (p[1] || '').split(';'), out = [], i, x, l, s, o, pv = [];
-  for (i = 0; i < J.length; i++) {
-    x = J[i].split(','); if (x.length < 2) continue;
-    if (x[0].charAt(0) != 'G' && x[0].charAt(0) != 'L') { for (var c = 0; c < 5; c++) if (c != 2) { if (x[c] === undefined || x[c] === '') x[c] = pv[c]; else pv[c] = x[c]; } }   // an empty slave, function, count or type is the one of the job before (src/modbus.c load)
-    if (x[0].charAt(0) == 'G') {             // "Copy Registers From": G<first>,<count>,<every>,<slave>,...  the read jobs first .. first+count-1 again for each slave, keeping the source's register ids
-      var f = +x[0].slice(1), n = +x[1], ev = x[2] ? x[2] * 10 : 0, q, k, u, sd;
-      var us = []; for (q = 3; q < x.length; q++) { var rg = x[q].split('-'), a = +rg[0], z = rg.length > 1 ? +rg[1] : a; for (u = a; u <= z && u <= 247; u++) us.push(u); }
-      for (q = 0; q < us.length; q++) {
-        u = us[q]; if (!(u >= 1 && u <= 247) || !(f >= 0 && n >= 1 && f + n <= JOBS_MAX)) continue;
-        var rs = []; for (k = f; k < f + n; k++) { o = out[k]; if (o && o.fc <= 4) rs.push(k); }
-        sd = rs.length > 0 && out.length + rs.length <= JOBS_MAX;
-        rs.forEach(function (k) { if (out[k].src != null || out[k].uid == u) sd = false; if (out.some(function (j) { return j.src == k && j.uid == u; })) sd = false; });
-        if (sd) rs.forEach(function (k) { o = out[k]; out.push({ uid: u, fc: o.fc, addr: o.addr, qty: o.qty, type: o.type, interval: ev || o.interval, src: k }); });
-      }
-      continue;
-    }
-    l = x[0].charAt(0) == 'L';
-    if (l) { var o = out[+x[0].slice(1)]; if (!o) continue; out.push({ uid: +x[1], fc: o.fc, addr: o.addr, qty: o.qty, type: o.type, interval: x[2] ? x[2] * 10 : d }); continue; }
-    s = x[1] > 4;
-    out.push({ uid: +x[0], fc: +x[1], addr: +x[2], qty: +x[3], type: +x[4], interval: s ? (x[5] && x[5] != '0' ? x[5] * 10 : d) : (x[5] ? x[5] * 10 : d), val: s ? x[6] : undefined });
-  }
-  return { ms: d, single: /s/.test(p[0]), tr: /t/.test(p[0]), gw: /g/.test(p[0]), blk: /b/.test(p[0]), dbg: /d/.test(p[0]), jobs: out };
+var JIMG_MAX = 4096;                         // bytes of the image (one flash sector)
+function mbCrc(b, s, e) { var c = 0xffff, i, k; for (i = s; i < e; i++) { c ^= b[i]; for (k = 0; k < 8; k++) c = c & 1 ? c >> 1 ^ 0xa001 : c >> 1; } return c; }
+// The job image (layout in src/jobs.h): "JBIN", crc u16, seq u16, ms u16, flags u8, next u8, bloblen u16, the Rebus blob (packJobsBinary), then next x 14 bytes (write jobs).
+// jobs: [{uid,fc,addr,qty,type,interval(ms),val,src}]; src = index of the job a "Copy Registers From" job follows. o: {ms, single, tr, gw, blk, dbg}.
+// The board lists the jobs as: the reads of each (slave, interval) in the order of their first job, then the followers, then the writes; the register id of a read is its place in that list + 1.
+// Returns {img, n (jobs on the board), order (flat index -> place)}; throws an Error when it does not fit.
+function jimgBuild(jobs, o) {
+  var bat = [], bk = {}, of = [], fol = [], wr = [], pos = [], link = [], lk = {}, p = 0, i, k;
+  jobs.forEach(function (j, i) {
+    if (j.src != null) { fol.push(i); return; }
+    if (j.fc > 4) { wr.push(i); return; }
+    k = j.uid + '|' + j.interval; if (!bk[k]) { bk[k] = { batch: 1, id: bat.length + 1, uid: j.uid, interval: j.interval, ix: [] }; bat.push(bk[k]); }
+    bk[k].ix.push(i); of[i] = bk[k];
+  });
+  bat.forEach(function (b) { b.ix.forEach(function (i) { pos[i] = p++; }); });
+  fol.forEach(function (i) {
+    var s = jobs[i].src, b = of[s]; if (!b) throw new Error('a job follows job ' + s + ', which is not a read job of its own');
+    k = jobs[i].uid + '|' + jobs[i].interval + '|' + b.id;
+    if (!lk[k]) { lk[k] = { batch: 1, id: 0, uid: jobs[i].uid, interval: jobs[i].interval, linkedTo: b.id, base: p }; link.push(lk[k]); p += b.ix.length; }
+  });
+  var ents = bat.map(function (b) {
+    var f = jobs[b.ix[0]], st = Math.min.apply(null, b.ix.map(function (i) { return jobs[i].addr; }));
+    return { batch: 1, id: b.id, interval: b.interval, uid: b.uid, fc: f.fc, start: st, qty: f.qty, sub: b.ix.map(function (i) { var j = jobs[i]; return { id: pos[i] + 1, off: j.addr - st, qty: j.qty, type: j.type, fc: j.fc }; }) };
+  });
+  link.forEach(function (l, n) { l.id = bat.length + 1 + n; l.fc = 3; l.start = 0; ents.push(l); });
+  fol.forEach(function (i) { var b = of[jobs[i].src]; pos[i] = lk[jobs[i].uid + '|' + jobs[i].interval + '|' + b.id].base + b.ix.indexOf(jobs[i].src); });
+  wr.forEach(function (i) { pos[i] = p++; });
+  if (p > JOBS_MAX) throw new Error(p + ' of ' + JOBS_MAX + ' jobs');
+  var blob = packJobsBinary(ents), n = wr.length, len = 14 + blob.length + 14 * n;
+  if (len > JIMG_MAX) throw new Error(len + ' of ' + JIMG_MAX + ' bytes');
+  var im = new Uint8Array(len), u = function (a, v, c) { for (var k = 0; k < c; k++) im[a + k] = v >>> 8 * k & 255; };
+  im.set([74, 66, 73, 78]); window._jseq = ((window._jseq || 0) + 1 + Math.floor(Math.random() * 65000)) & 0xffff;
+  u(6, window._jseq, 2); u(8, Math.min(65535, o.ms), 2); im[10] = (o.single ? 1 : 0) | (o.tr ? 2 : 0) | (o.gw ? 4 : 0) | (o.blk ? 8 : 0) | (o.dbg ? 16 : 0); im[11] = n; u(12, blob.length, 2); im.set(blob, 14);
+  wr.forEach(function (i, k) { var j = jobs[i], a = 14 + blob.length + 14 * k; im[a] = j.uid; im[a + 1] = j.fc; u(a + 2, j.addr, 2); u(a + 4, j.qty, 2); im[a + 6] = j.type == null ? 5 : j.type; im[a + 7] = j.live ? 1 : 0; u(a + 8, Math.min(65535, j.interval || o.ms), 2); u(a + 10, Number(j.val) || 0, 4); });
+  u(4, mbCrc(im, 6, len), 2);
+  return { img: im, n: p, order: pos };
+}
+// The image back to the page's jobs; null when it is not a valid image (no jobs saved yet, a half written sector).
+function jimgParse(b) {
+  var le = function (a, c) { var v = 0, k; for (k = 0; k < c; k++) v += b[a + k] * Math.pow(2, 8 * k); return v; };
+  if (!b || b.length < 14 || b[0] != 74 || b[1] != 66 || b[2] != 73 || b[3] != 78) return null;
+  var bl = le(12, 2), len = 14 + bl + 14 * b[11]; if (len > b.length || len > JIMG_MAX || mbCrc(b, 6, len) != le(4, 2)) return null;
+  var ents = unpackJobsBinary(b.subarray(14, 14 + bl)), out = [], bs = {}, i, j, k;
+  if (!ents) return null;
+  ents.forEach(function (e) {
+    if (!e.batch) { out.push({ uid: e.uid, fc: e.fc, addr: e.addr, qty: e.qty, type: e.type, interval: e.interval }); return; }
+    if (e.linkedTo) return;
+    bs[e.id] = []; e.sub.forEach(function (s) { bs[e.id].push(out.length); out.push({ uid: e.uid, fc: s.fc, addr: e.start + s.off, qty: s.qty, type: s.type, interval: e.interval }); });
+  });
+  ents.forEach(function (e) {
+    if (e.batch && e.linkedTo && bs[e.linkedTo]) bs[e.linkedTo].forEach(function (s) { var o = out[s]; out.push({ uid: e.uid, fc: o.fc, addr: o.addr, qty: o.qty, type: o.type, interval: e.interval, src: s }); });
+  });
+  for (k = 0; k < b[11]; k++) { var a = 14 + bl + 14 * k, w = { uid: b[a], fc: b[a + 1], addr: le(a + 2, 2), qty: le(a + 4, 2), type: b[a + 6], interval: le(a + 8, 2) || le(8, 2), val: String(le(a + 10, 4)) }; if (b[a + 7]) w.live = 1; out.push(w); }
+  out.forEach(function (j, i) { j.id = i; });
+  var f = b[10];
+  return { ms: le(8, 2), single: !!(f & 1), tr: !!(f & 2), gw: !!(f & 4), blk: !!(f & 8), dbg: !!(f & 16), jobs: out };
+}
+function jimgGet() {
+  return fetch('/EN/jobs.html', { cache: 'no-store' }).then(function (r) { return r.ok ? r.arrayBuffer() : new ArrayBuffer(0); }).then(function (a) {
+    return jimgParse(new Uint8Array(a)) || { ms: 200, single: false, tr: false, gw: false, blk: false, dbg: false, jobs: [] };
+  });
 }
 function appGet() {
-  return R('app_config.html').then(function (m) {
-    var t = jobsParse(V(m, 'ModbusPoll_Time')), on = V(m, 'modbuspoll_en') == 'on';
+  return Promise.all([R('app_config.html'), jimgGet()]).then(function (a) {
+    var t = a[1], on = V(a[0], 'modbuspoll_en') == 'on';
     return ok({ app_mode: !on ? 0 : t.gw ? 1 : 2, polling: on, send_method: t.tr ? 1 : 0, interval: t.ms, same_interval: t.jobs.every(function (j) { return j.interval == t.ms; }) ? 1 : 0 });
   });
 }
 function appSet(b) {
   return S('app_config.html', ' Application Setting', { modbuspoll_en: b.polling ? 'on' : 'off' }).then(function (r) { return r ? ok({ effect: 'restart' }) : bad('save'); });
 }
-function jobsGet() { return R('app_config.html').then(function (m) { var t = jobsParse(V(m, 'ModbusPoll_Time')); window._jm = t.single ? 'SINGLE' : 'BATCH'; window._jg = t.gw; window._jb = t.blk; window._jd = t.dbg; var lv = document.getElementById('a_live'); if (lv) lv.value = t.blk ? 'BLOCKED' : 'ALLOWED'; t.jobs.forEach(function (j, i) { j.id = i; }); return { status: 200, data: t.jobs }; }); }
-function uidRuns(u) {                        // 2,3,4,5 -> "2-5" (runs of three or more), so 63 followers fit the 255 characters
-  var o = [], i = 0, j;
-  while (i < u.length) { j = i; while (j + 1 < u.length && u[j + 1] == u[j] + 1) j++; if (j - i >= 2) o.push(u[i] + '-' + u[j]); else for (var k = i; k <= j; k++) o.push(u[k]); i = j + 1; }
-  return o.join(',');
+function jobsGet() { return jimgGet().then(function (t) { window._jm = t.single ? 'SINGLE' : 'BATCH'; window._jg = t.gw; window._jb = t.blk; window._jd = t.dbg; var lv = document.getElementById('a_live'); if (lv) lv.value = t.blk ? 'BLOCKED' : 'ALLOWED'; return { status: 200, data: t.jobs }; }); }
+// ---- Binary jobs: the Rebus format, byte for byte (packJobsBinary in the Rebus script.js, apply_jobs_binary in its webserver.h, src/jobs.h job_load_bin here) ----
+// jobs: [{batch,id,name,interval(ms),  single: device_id,device_name,uid,fc,addr,qty,type  |  batch: uid,fc,start,independentPoll,copy_register|linkedTo,sub:[{id,name,off,qty,type,fc}]}]
+function packJobsBinary(jobs) {
+  var b = [], u8 = function (v) { b.push(v & 255); }, u16 = function (v) { u8(v); u8(v >> 8); }, u32 = function (v) { u16(v); u16(v >>> 16); },
+      str = function (x) { var e = unescape(encodeURIComponent(String(x || '').slice(0, 10))); u8(e.length); for (var i = 0; i < e.length; i++) b.push(e.charCodeAt(i)); };   // UTF-8 without TextEncoder (the PC tests run in jsdom)
+  u16(jobs.length);
+  jobs.forEach(function (j) {
+    u8(j.batch ? 1 : 0); u16(j.id || 0); str(j.name); u32(j.interval || 1000);
+    if (!j.batch) { u16(j.device_id || 0); str(j.device_name); u8(j.uid || 1); u8(j.fc || 3); u16(j.addr || 0); u16(j.qty || 1); u8(j.type == null ? 5 : j.type); return; }
+    var cr = j.copy_register || j.linkedTo || 0, sub = cr ? [] : j.sub || [];
+    u8(j.uid || 1); u8(j.fc || 3); u16(j.start || 0); u16(cr || j.qty || 0); u16(sub.length); u8(j.independentPoll ? 1 : 0);   // a link: regs 0, qty = the id of the device it follows
+    sub.forEach(function (s) { u16(s.id || 0); str(s.name); u16(s.off || 0); u16(s.qty || 1); u8(s.type == null ? 5 : s.type); u8(s.fc || j.fc || 3); });
+  });
+  return new Uint8Array(b);
 }
-function jobsText(jobs, ms, single, tr, groups) {    // jobs: [{uid,fc,addr,qty,type,interval,val}]; groups: the G tokens of the devices that follow another device
-  var first = {}, pv = [], o = jobs.map(function (j, i) {
-    var w = j.fc > 4, e = j.interval && j.interval != ms ? Math.round(j.interval / 10) : '', f = [j.uid, j.fc, j.addr, j.qty, w ? 5 : j.type], k = j.fc + '/' + j.addr + '/' + j.qty + '/' + j.type, s, z;
-    z = f.map(function (v, c) { return c != 2 && v == pv[c] ? '' : v; }).concat([e]);      // an empty slave, function, count or type repeats the job before (src/modbus.c load)
-    if (w) z.push(j.val || 0);
-    while (z[z.length - 1] === '') z.pop();
-    z = z.join(',');
-    if (!w) {                                // "Copy Registers From": the same registers of another slave is a link to the first job that has them (the engine's L<job>,<slave>[,every])
-      s = first[k];
-      if (s == null) first[k] = i;
-      else if (jobs[s].uid != j.uid) { var l = 'L' + s + ',' + j.uid + (e !== '' ? ',' + e : ''); if (l.length < z.length) return l; }
+// The same bytes back to job objects (what the board keeps is this blob; the page shows and exports it). Returns null for a damaged blob.
+function unpackJobsBinary(buf) {
+  var p = 0, bad = false, u8 = function () { if (p + 1 > buf.length) { bad = true; return 0; } return buf[p++]; }, u16 = function () { return u8() | u8() << 8; }, u32 = function () { return (u16() | u16() << 16) >>> 0; },
+      str = function () { var n = u8(), s = ''; if (p + n > buf.length) { bad = true; return ''; } s = String.fromCharCode.apply(null, buf.subarray(p, p + n)); p += n; try { return decodeURIComponent(escape(s)); } catch (e) { return s; } }, out = [], n = u16();
+  for (var i = 0; i < n && !bad; i++) {
+    var j = { batch: !!u8(), id: u16(), name: str(), interval: u32() };
+    if (!j.batch) { j.device_id = u16(); j.device_name = str(); j.uid = u8(); j.fc = u8(); j.addr = u16(); j.qty = u16(); j.type = u8(); }
+    else {
+      j.uid = u8(); j.fc = u8(); j.start = u16(); var q = u16(), r = u16(); j.independentPoll = !!u8(); j.sub = [];
+      if (!r && q) j.copy_register = j.linkedTo = q; else { j.qty = q; for (var k = 0; k < r && !bad; k++) j.sub.push({ id: u16(), name: str(), off: u16(), qty: u16(), type: u8(), fc: u8() }); }
     }
-    pv = f;
-    return z;
-  });
-  return ms + (single ? 's' : '') + (tr ? 't' : '') + (window._jg ? 'g' : '') + (window._jb ? 'b' : '') + (window._jd ? 'd' : '') + (o.length ? ' ' + o.concat(groups || []).join(';') : '');
+    out.push(j);
+  }
+  return bad ? null : out;
 }
-// A job text saved while the engine runs is loaded by the engine within about a second (Live apply, src/modbus.c): "Active Now".
-// Turning polling on or off, or an engine that is not running, needs a restart.
-function jobsSet(text, on) {
-  return valsGet().then(function (o) { return o.run && on; }, function () { return false; }).then(function (live) {
-    return S('app_config.html', ' Application Setting', { modbuspoll_en: on ? 'on' : 'off', ModbusPoll_Time: text }).then(function (r) { return r ? ok({ effect: live ? 'live' : 'restart' }) : bad('save'); });
-  });
+// Post the image (multipart field "jobs", command JOBS_BIN, src/jobs_up.c), read it back to see it is the one that was sent, then the stock polling switch.
+// A job image that the engine runs is loaded within about a second (Live apply, src/modbus.c): "Active Now". Turning polling on or off, or an engine that is not running, needs a restart.
+async function jobsSet(img, on) {
+  var live = await valsGet().then(function (o) { return o.run && on; }, function () { return false; }), bd = 'jb' + Date.now().toString(36);
+  var enc = function (t) { var o = [], i; for (i = 0; i < t.length; i++) o.push(t.charCodeAt(i)); return o; };    // multipart body by hand: the same bytes in every browser and in the PC tests
+  var body = enc('--' + bd + '\r\nContent-Disposition: form-data; name="CMD"\r\n\r\nJOBS_BIN\r\n--' + bd + '\r\nContent-Disposition: form-data; name="GO"\r\n\r\napp_config.html\r\n--' + bd + '\r\nContent-Disposition: form-data; name="jobs"; filename="jobs.bin"\r\nContent-Type: application/octet-stream\r\n\r\n')
+    .concat(Array.prototype.slice.call(img), enc('\r\n--' + bd + '--\r\n'));
+  await fetch('/EN/do_cmd.html', { method: 'POST', headers: { 'Content-Type': 'multipart/form-data; boundary=' + bd }, body: new Uint8Array(body) }).catch(function () { });
+  var back = await fetch('/EN/jobs.html', { cache: 'no-store' }).then(function (r) { return r.ok ? r.arrayBuffer() : new ArrayBuffer(0); }, function () { return new ArrayBuffer(0); });
+  back = new Uint8Array(back);
+  if (back.length != img.length || img.some(function (v, i) { return back[i] != v; })) return bad('save');
+  var r = await S('app_config.html', ' Application Setting', { modbuspoll_en: on ? 'on' : 'off' });
+  return r ? ok({ effect: live ? 'live' : 'restart' }) : bad('save');
 }
 
 // ---- device ----
@@ -321,28 +373,17 @@ function rebusJobs(jobs) {
   window._jm = jobs.some(function (j) { return j.batch; }) ? 'BATCH' : 'SINGLE';
   return out;
 }
-function jobsImportText(jobs) {
+function jobsImportImage(jobs) {
   jobs = rebusJobs(jobs);
-  var lead = [], map = {}, g = {}, groups = [], i, j, n = 0;
-  jobs.forEach(function (x, k) { if (x.src == null) { map[x.id != null ? x.id : k] = lead.length; lead.push({ uid: +x.uid || 1, fc: +x.fc || 3, addr: +x.addr || 0, qty: +x.qty || 1, type: x.type == null ? 9 : +x.type, interval: +x.interval || 1000, val: x.val }); } });
-  jobs.forEach(function (x) {
-    if (x.src == null) return;
-    var s = map[x.src]; if (s == null) throw new Error('a job follows job ' + x.src + ', which is not in the file');
-    for (i = s; i > 0 && lead[i - 1].uid == lead[s].uid; i--);
-    for (j = s; j + 1 < lead.length && lead[j + 1].uid == lead[s].uid; j++);
-    var iv = +x.interval || lead[s].interval, ev = iv == lead[s].interval ? '' : Math.max(1, Math.round(iv / 10)), k = i + '|' + ev, q = g[k];
-    if (!q) { q = g[k] = { first: i, n: j - i + 1, ev: ev, uids: [] }; groups.push(q); }
-    if (q.uids.indexOf(+x.uid) < 0) q.uids.push(+x.uid);
-  });
+  var map = {}, flat = jobs.map(function (x, k) { map[x.id != null ? x.id : k] = k; return { uid: +x.uid || 1, fc: +x.fc || 3, addr: +x.addr || 0, qty: +x.qty || 1, type: x.type == null ? 9 : +x.type, interval: +x.interval || 1000, val: x.val, src: x.src }; });
+  flat.forEach(function (x) { if (x.src != null) { if (map[x.src] == null) throw new Error('a job follows job ' + x.src + ', which is not in the file'); x.src = map[x.src]; } });
   var ms = Math.max(10, parseInt($('a_interval').value) || 1000);   // the default interval of the page, as saveModbus does; one interval for every job replaces it
-  if (lead.length && lead.every(function (x) { return x.interval == lead[0].interval; })) ms = lead[0].interval;
-  groups.forEach(function (q) { q.uids.sort(function (a, b) { return a - b; }); n += q.uids.length * lead.slice(q.first, q.first + q.n).filter(function (x) { return x.fc <= 4; }).length; });
-  var pk = document.getElementById('a_package'), t = jobsText(lead, Math.max(10, ms), window._jm == 'SINGLE', pk && pk.value == 'TRANSPARENT', groups.map(function (q) { return 'G' + q.first + ',' + q.n + ',' + q.ev + ',' + uidRuns(q.uids); }));
-  if (t.length > JOBTEXT_MAX || lead.length + n > JOBS_MAX) throw new Error(t.length + ' of ' + JOBTEXT_MAX + ' characters, ' + (lead.length + n) + ' of ' + JOBS_MAX + ' jobs');
-  return t;
+  if (flat.length && flat.every(function (x) { return x.interval == flat[0].interval; })) ms = flat[0].interval;
+  var pk = document.getElementById('a_package');
+  return jimgBuild(flat, { ms: Math.max(10, ms), single: window._jm == 'SINGLE', tr: pk && pk.value == 'TRANSPARENT', gw: window._jg, blk: window._jb, dbg: window._jd }).img;
 }
 async function jobsImport(jobs, polling) {
-  var t = jobsImportText(jobs), res = await jobsSet(t, polling);
+  var res = await jobsSet(jobsImportImage(jobs), polling);
   if (!res.data.ok) throw new Error('Modbus Jobs failed');
   return res;
 }
@@ -399,17 +440,16 @@ async function applyFullConfig() {
 }
 
 // ---- Modbus cards -> one job text (replaces the per-job upload of the original page) ----
-var JOBTEXT_MAX = 255;                       // characters of the saved job text: the stock M2M_MODPOLLT keeps 255 (measured on the board 2026-12-16: 255 stored, 256 refused; docs/MODBUS.md)
-async function saveModbus() {
-  showSaveStatus('status_app_modbus', 'saving');
+async function saveModbus(dry) {
+  if (!dry) showSaveStatus('status_app_modbus', 'saving');
   var TY = { INT8: 0, INT16: 1, INT32: 2, INT64: 3, UINT8: 4, UINT16: 5, UINT32: 6, UINT64: 7, FLOAT16: 8, FLOAT32: 9, FLOAT64: 10 }, jobs = [], cards = document.querySelectorAll('.device-card'), single = false, ms = Math.max(10, parseInt($('a_interval').value) || 1000), gi = ms, same = $('a_same').value != 'NO', c, r, i, q;
-  var range = {}, fol = [], err = '';
+  var range = {}, fol = [], flw = [], err = '';
   for (i = 0; i < cards.length; i++) {
     c = cards[i];
     var iv = same ? gi : parseInt(c.querySelector('.d-interval').value) || gi, mode = c.querySelector('.d-mode').value == 'SINGLE';
     if (!i) single = mode;
     if (c.dataset.linkedTo) { fol.push({ src: c.dataset.linkedTo, uid: parseInt(c.querySelector('.d-uid').value), iv: iv, name: c.querySelector('.device-name-input').value }); continue; }   // a follower has no registers of its own
-    var rows = c.querySelectorAll('tbody tr'), rg = range[c.id.replace('dev-', '')] = { first: jobs.length, n: rows.length, iv: iv, reads: 0, uids: {} };
+    var rows = c.querySelectorAll('tbody tr'), rg = range[c.id.replace('dev-', '')] = { first: jobs.length, n: rows.length, iv: iv, reads: 0, uids: {}, fu: {} };
     for (r = 0; r < rows.length; r++) {
       q = rows[r].querySelectorAll('input, select');
       jobs.push({ fc: +q[2].value, uid: +q[3].value, addr: +q[4].value, qty: +q[5].value, type: TY[q[6].value] == null ? 9 : TY[q[6].value], interval: iv, val: q[7].value });
@@ -417,30 +457,45 @@ async function saveModbus() {
       rg.uids[+q[3].value] = 1;
     }
   }
-  // "Copy Registers From": one G token per followed device and interval, listing the Unit IDs that follow it
-  var gk = {}, groups = [], extra = 0;
+  // "Copy Registers From": a follower is the read jobs of the device it follows again, under its own Unit ID (one link in the image)
   fol.forEach(function (f) {
     var rg = range[f.src];
     if (!rg) { err = f.name + ': the device it follows is not above it'; return; }
     if (!(f.uid >= 1 && f.uid <= 247)) { err = f.name + ': Unit ID must be 1-247'; return; }
     if (rg.uids[f.uid]) { err = f.name + ': Unit ID ' + f.uid + ' is also the Unit ID of the device it follows'; return; }
     if (!rg.reads) { err = f.name + ': the device it follows has no read register'; return; }
-    var ev = f.iv == rg.iv ? '' : Math.max(1, Math.round(f.iv / 10)), k = f.src + '|' + ev, g = gk[k];
-    if (!g) { g = gk[k] = { first: rg.first, n: rg.n, ev: ev, uids: [] }; groups.push(g); }
-    if (g.uids.indexOf(f.uid) >= 0) { err = f.name + ': another device that follows the same registers has Unit ID ' + f.uid; return; }
-    g.uids.push(f.uid); extra += rg.reads;
+    if (rg.fu[f.uid]) { err = f.name + ': another device that follows the same registers has Unit ID ' + f.uid; return; }
+    rg.fu[f.uid] = 1;
+    for (var k = rg.first; k < rg.first + rg.n; k++) if (jobs[k].fc <= 4) flw.push({ uid: f.uid, fc: jobs[k].fc, addr: jobs[k].addr, qty: jobs[k].qty, type: jobs[k].type, interval: f.iv, src: k });
   });
-  if (jobs.length && jobs.every(function (j) { return j.interval == jobs[0].interval; })) ms = jobs[0].interval;   // every job has the same interval: it is the default, so no job repeats it (4 characters a job of the 255)
+  var all = jobs.concat(flw);
+  if (jobs.length && jobs.every(function (j) { return j.interval == jobs[0].interval; })) ms = jobs[0].interval;   // every job has the same interval: it is the default
   var lv = document.getElementById('a_live'); if (lv) window._jb = lv.value == 'BLOCKED';
-  var pk = document.getElementById('a_package'), t = err ? '' : jobsText(jobs, ms || 1000, single, pk && pk.value == 'TRANSPARENT', groups.map(function (g) { return 'G' + g.first + ',' + g.n + ',' + g.ev + ',' + uidRuns(g.uids); })), bd = document.getElementById('a_polling'), res;
+  var pk = document.getElementById('a_package'), bd = document.getElementById('a_polling'), res, im = null;
+  if (!err) try { im = jimgBuild(all, { ms: ms || 1000, single: single, tr: pk && pk.value == 'TRANSPARENT', gw: window._jg, blk: window._jb, dbg: window._jd }); } catch (e) { err = e.message; }
+  if (dry) return { len: im ? im.img.length : JIMG_MAX + 1, n: im ? im.n : all.length, err: err };   // capacity bar: only measure
   if (err) res = { data: { ok: false } }, showSaveStatus('status_app_modbus', 'err', err);
-  else if (t.length > JOBTEXT_MAX || jobs.length + extra > JOBS_MAX) res = { data: { ok: false } }, showSaveStatus('status_app_modbus', 'err', t.length + ' of ' + JOBTEXT_MAX + ' characters, ' + (jobs.length + extra) + ' of ' + JOBS_MAX + ' jobs');
   else {
-    res = await jobsSet(t, !bd || bd.value == 'YES').then(function (x) { return x; }, bad);
+    res = await jobsSet(im.img, !bd || bd.value == 'YES').then(function (x) { return x; }, bad);
     showSaveStatus('status_app_modbus', res.data.ok ? 'ok' : 'err', 'Jobs Saved', res.data.effect);
   }
   if (res.data.ok) clearDirty('app_modbus');
 }
+
+// Capacity bar (Rebus "Capacity Usage"): the real limits here are the 4096 bytes of the job image and the 900 jobs of the table
+var _capT = 0;
+function updateModbusCapacityBar() {
+  var bar = $('modbus_capacity_bar'); if (!bar) return;
+  saveModbus(true).then(function (o) { return o; }, function (e) { return { len: JIMG_MAX + 1, n: 0, over: e.message }; }).then(function (o) {
+    var pct = Math.min(100, Math.max(o.len / JIMG_MAX, o.n / JOBS_MAX) * 100);
+    bar.style.width = pct.toFixed(1) + '%'; bar.style.background = pct >= 100 ? 'var(--danger-color)' : pct > 80 ? '#e67e22' : '#27ae60';
+    $('modbus_capacity_usage').textContent = o.over ? o.over : o.len + ' / ' + JIMG_MAX + ' bytes of jobs, ' + o.n + ' / ' + JOBS_MAX + ' jobs';
+    $('modbus_capacity_pct').textContent = pct.toFixed(1) + '%';
+    $('modbus_capacity_full_badge').style.display = pct >= 100 ? 'block' : 'none';
+  });
+}
+['input', 'change', 'click'].forEach(function (ev) { document.addEventListener(ev, function () { clearTimeout(_capT); _capT = setTimeout(updateModbusCapacityBar, 300); }); });
+[1500, 4000, 8000].forEach(function (t) { setTimeout(updateModbusCapacityBar, t); });
 
 // ---- Wi-Fi scan: GET site_survey.html; the handler scans and prints one table row per network ----
 // The stock survey prints an SSID with non-ASCII bytes as 0x<hex> (and cuts it at 14 bytes, maybe inside a character): show it as UTF-8 text

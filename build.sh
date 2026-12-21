@@ -23,6 +23,8 @@ gcc -w -I../src ../tests/test_modbus.c -o test_modbus && ./test_modbus
 gcc -w -I../src ../tests/test_beat.c -o test_beat && ./test_beat
 gcc -Wall -I../src ../tests/test_jobs.c -o test_jobs && ./test_jobs
 gcc -Wall -I../src ../tests/test_udpacl.c -o test_udpacl && ./test_udpacl
+gcc -Wall -I../src ../tests/test_bin.c -o test_bin && ./test_bin
+node ../tools/test/bin_jobs.js && node ../tools/test/jimg.js
 [ "$1" = test ] && exit
 
 echo "== flash code (SAE, 4-way handshake, protected frames)"
@@ -30,9 +32,9 @@ ${CROSS}gcc $FFLAGS -Wl,--gc-sections -Wl,--build-id=none -Wl,-e,sae_send -T ../
     ../src/entry.S ../src/join.c ../src/init.c ../src/beat.c ../src/mem.c $S/sae.c $S/sha256.c $U/uECC.c -lgcc -o flash.elf
 ${CROSS}objcopy -O binary -j .text flash.elf flash.bin
 
-echo "== Modbus block (16384 bytes just before the flash code)"
+echo "== Modbus block (18432 bytes just before the flash code)"
 ${CROSS}gcc $CFLAGS -ffunction-sections -fno-builtin -I../src -Wl,--build-id=none -Wl,-e,modbus_run -T ../src/modbus.ld \
-    ../src/modbus_entry.S ../src/modbus.c ../src/uipage.c ../src/disc.c ../src/conmon.c ../src/udpacl.c ../src/udpsock.c -lgcc -o modbus.elf
+    ../src/modbus_entry.S ../src/modbus.c ../src/uipage.c ../src/jobs_up.c ../src/disc.c ../src/conmon.c ../src/udpacl.c ../src/udpsock.c -lgcc -o modbus.elf
 ${CROSS}objcopy -O binary -j .text modbus.elf modbus.bin
 
 echo "== RAM code (poll thread and hook stubs)"

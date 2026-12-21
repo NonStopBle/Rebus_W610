@@ -22,6 +22,8 @@ static void mb_run(u32 t) { handed++; handed_ticks = t; longjmp(out, 1); }
 #define DATA_UART port
 static int beats;
 void stock_heartbeat(void) { beats++; }
+static const u8 jimg_10ms[16] = {'J', 'B', 'I', 'N', 0, 0, 0, 0, 10, 0};   /* header of a job image with a 10 ms interval */
+#define JIMG_ADDR jimg_10ms
 #include "init.c"
 #define flash_init poll_init
 #include "poll_join.c"

@@ -4,7 +4,8 @@
 #define PEERS 6
 #define PEER_LEN 96
 #define CM_ROWS 26          /* rows of the Connection Monitor: up to 24 accepted clients, Socket A and Socket B */
-#define VBUF_SZ (JOBS_MAX * 36 + 80 + PEERS * (PEER_LEN + 12) + CM_ROWS * 64 + ACL_TXT + ACL_MAX * 64)
+#define VBUF_FIX (80 + PEERS * (PEER_LEN + 12) + CM_ROWS * 64 + ACL_TXT + ACL_MAX * 64)
+#define VBUF_SZ(jobs) ((jobs) * 36 + VBUF_FIX)     /* the text of vals.html: 36 bytes a job and the fixed lines */
 struct peer { u32 t; u32 n; char s[PEER_LEN]; };   /* t = time of the last beacon + 1 (0 = free), s = the datagram */
 #define CM_FD 48            /* file descriptors the Connection Monitor counts (stock sockets are small numbers) */
 struct cmon {                /* per socket, indexed by its file descriptor (conmon.c) */
@@ -28,5 +29,5 @@ struct gw {
     struct acl acl;  /* UDP server access control of Socket A (udpacl.c) */
     struct peer peer[PEERS];
     char bc[PEER_LEN + 16];   /* our own beacon text */
-    u8 vbuf[VBUF_SZ];   /* the text of /EN/vals.html, built here instead of in a heap block per request */
+    u8 *vbuf;        /* the text of /EN/vals.html, built here instead of in a heap block per request: VBUF_SZ(jobs of the table) bytes */
 };
