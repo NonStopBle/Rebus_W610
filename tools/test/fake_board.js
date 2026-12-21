@@ -82,7 +82,7 @@ http.createServer((q, r) => {
     if (u == '/EN/jobs.html') { r.setHeader('Content-Type', 'text/html'); return r.end(img && J.jimgParse(new Uint8Array(img)) ? img : 'NONE'); }
     if (q.method == 'POST' && u == '/EN/do_cmd.html' && /multipart/.test(q.headers['content-type'] || '')) {      // CMD=JOBS_BIN, field "jobs" (src/jobs_up.c): checked, stored, read back by the page
       const bd = Buffer.from('--' + /boundary=(.+)$/.exec(q.headers['content-type'])[1]), at = raw.indexOf('name="jobs"');
-      if (at < 0 || !/JOBS_BIN/.test(b)) { r.statusCode = 400; return r.end('no jobs'); }
+      if (at < 0 || !/(^|&)CMD=JOBS_BIN(&|$)/.test(q.url.split('?')[1] || '')) { r.statusCode = 400; return r.end('no jobs'); }
       const st = raw.indexOf('\r\n\r\n', at) + 4, en = raw.indexOf(bd, st) - 2, im = raw.subarray(st, en);
       if (J.jimgParse(new Uint8Array(im)) && !(jobsFail)) { setImage(Buffer.from(im)); if (blockedLive && false) blockedLive = true; }
       return r.end('ok');

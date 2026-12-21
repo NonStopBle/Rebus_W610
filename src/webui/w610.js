@@ -295,7 +295,7 @@ async function jobsSet(img, on) {
   var enc = function (t) { var o = [], i; for (i = 0; i < t.length; i++) o.push(t.charCodeAt(i)); return o; };    // multipart body by hand: the same bytes in every browser and in the PC tests
   var body = enc('--' + bd + '\r\nContent-Disposition: form-data; name="CMD"\r\n\r\nJOBS_BIN\r\n--' + bd + '\r\nContent-Disposition: form-data; name="GO"\r\n\r\napp_config.html\r\n--' + bd + '\r\nContent-Disposition: form-data; name="jobs"; filename="jobs.bin"\r\nContent-Type: application/octet-stream\r\n\r\n')
     .concat(Array.prototype.slice.call(img), enc('\r\n--' + bd + '--\r\n'));
-  await fetch('/EN/do_cmd.html', { method: 'POST', headers: { 'Content-Type': 'multipart/form-data; boundary=' + bd }, body: new Uint8Array(body) }).catch(function () { });
+  await fetch('/EN/do_cmd.html?CMD=JOBS_BIN&GO=app_config.html', { method: 'POST', headers: { 'Content-Type': 'multipart/form-data; boundary=' + bd }, body: new Uint8Array(body) }).catch(function () { });
   var back = await fetch('/EN/jobs.html', { cache: 'no-store' }).then(function (r) { return r.ok ? r.arrayBuffer() : new ArrayBuffer(0); }, function () { return new ArrayBuffer(0); });
   back = new Uint8Array(back);
   if (back.length != img.length || img.some(function (v, i) { return back[i] != v; })) return bad('save');
