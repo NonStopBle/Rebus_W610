@@ -39,7 +39,7 @@ async function open() {
     await br.close();
     const body = 'CMD=' + encodeURIComponent(' Application Setting') + '&GO=app_config.html&SET0=306053632=' + encodeURIComponent(start.modbuspoll_en);
     try { execSync(`curl -s -m 20 -o /dev/null -u admin:admin -d '${body}' http://${H}/EN/do_cmd.html`); } catch (e) { }
-    const okImg = startImg ? await jobsImg.put(H, startImg).catch(() => false) : null;
+    const okImg = startImg ? await jobsImg.putRetry(H, startImg) : null;
     const back = await cfg('app_config.html'); console.log('restored: ' + (okImg !== false && back.modbuspoll_en == start.modbuspoll_en) + (okImg === null ? ' (no job image before; the last test image stays)' : ''));
   }
 })();

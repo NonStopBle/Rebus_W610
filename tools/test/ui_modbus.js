@@ -72,7 +72,7 @@ const expect = s => s == 1 ? 0x3fc0 : s == 2 ? 0xffff : s * 100;      // registe
     const { execSync } = require('child_process');
     const body = 'CMD=' + encodeURIComponent(' Application Setting') + '&GO=app_config.html&SET0=' + 0x123e0200 + '=' + encodeURIComponent(start.modbuspoll_en);
     try { execSync(`curl -s -m 20 -o /dev/null -u admin:admin -d '${body}' http://${H}/EN/do_cmd.html`); } catch (e) { }
-    const okImg = startImg ? await jobsImg.put(H, startImg).catch(() => false) : (console.log('no job image was saved before: the test image stays (the board cannot erase it from the page)'), true);
+    const okImg = startImg ? await jobsImg.putRetry(H, startImg) : (console.log('no job image was saved before: the test image stays (the board cannot erase it from the page)'), true);
     const back = await cfg('app_config.html'); say(okImg && back.modbuspoll_en == start.modbuspoll_en, 'original job image and polling switch restored');
     console.log(fails.length ? 'FAILED: ' + fails.length : 'ALL PASSED'); process.exit(fails.length ? 1 : 0);
   }

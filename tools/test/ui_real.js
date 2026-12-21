@@ -78,25 +78,25 @@ const status = async id => (await pg.$eval('#' + id, e => e.innerText).catch(() 
       await section('communication'); const keep = await val('c_proto');
       const opts = await pg.$$eval('#c_proto option', o => o.map(x => x.value)); say(opts.length >= 2, 'Protocol list: ' + opts.join(','));
       await section('application'); await sleep(600);
-      const mb = await pg.evaluate(() => typeof mbInit == 'function' || !!document.getElementById('mbc') || !!document.querySelector('.device-card'));
+      const mb = await pg.evaluate(() => typeof createNewDevice == 'function');
       say(mb, 'Application tab has the Modbus panel');
     });
     await T('modbus panel round trip', async () => {
       await section('application'); await sleep(800);
       const before = await jobsImg.get(H);
-      await pg.evaluate(() => { const l = [...document.querySelectorAll('button')].find(b => /add unit/i.test(b.innerText)); l && l.click(); });
+      await pg.evaluate(() => { const l = [...document.querySelectorAll('button')].find(b => /add device/i.test(b.innerText)); l && l.click(); });
       await sleep(300);
-      const cards = await pg.$$eval('.device-card', c => c.length); say(cards > 0, 'Add Unit ID creates a card (' + cards + ' cards)');
+      const cards = await pg.$$eval('.device-card', c => c.length); say(cards > 0, 'Add Device creates a card (' + cards + ' cards)');
       await pg.evaluate(() => saveModbus()); await sleep(5000);
       const after = await jobsImg.get(H);
       say(!!after, 'saved job image on board: ' + jobsImg.describe(after));
       await open(); await section('application'); await sleep(1500);
       const again = await pg.$$eval('.device-card', c => c.length); say(again == cards, 'reload shows the same ' + again + ' cards');
       // restore the job image
-      say(before ? await jobsImg.put(H, before) : true, before ? 'job image put back' : 'no job image before; the test image stays');
+      say(before ? await jobsImg.putRetry(H, before) : true, before ? 'job image put back' : 'no job image before; the test image stays');
     });
     await T('live values', async () => {
-      await section('application'); await sleep(500);
+      await open(); await section('application'); await sleep(1500);   // fresh page: the card the panel test added is not a job
       const r = [...(await pg.$$('[onclick*="loadVals"]'))].length; say(r > 0, 'Live Values has a reload button');
       await pg.evaluate(() => loadVals()); await sleep(4000);
       const rows = await pg.$$eval('.device-card tbody tr td:nth-last-child(2) input', i => i.map(x => x.value));

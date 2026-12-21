@@ -17,5 +17,9 @@ async function put(H, img) {                                                    
   await req(H, 'POST', '/EN/do_cmd.html?CMD=JOBS_BIN&GO=app_config.html', body, { 'Content-Type': 'multipart/form-data; boundary=' + bd, 'Content-Length': body.length });
   const back = await get(H); return !!back && back.equals(img);
 }
+async function putRetry(H, img, tries = 12) {                                                                // the board restarts after a settings save: wait for it and try again
+  for (let i = 0; i < tries; i++) { if (await put(H, img).catch(() => false)) return true; await new Promise(r => setTimeout(r, 10000)); }
+  return false;
+}
 const describe = b => { const p = parse(b); return p ? b.length + ' bytes, ' + p.jobs.length + ' jobs (' + p.jobs.filter(j => j.src != null).length + ' links), ' + p.ms + ' ms' + (p.single ? ' single' : '') : 'no jobs'; };
-module.exports = { get, put, parse, describe, J };
+module.exports = { get, put, putRetry, parse, describe, J };
