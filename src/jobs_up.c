@@ -9,8 +9,10 @@
  * (0x80012f08..0x80012f78): erase(offset, length), write(offset, buffer, length); rule 5 of firmware_skill.md: no flash code of ours runs during the write, so the SAE hooks are switched
  * off meanwhile (the first word of struct ram). Returns 0 (done), or -6 (no field, wrong image, write not confirmed): the same refusal as the stock upload. */
 #define req_field FN(const u8 *, 0x80005614, void *, const char *, int *)
-#define fl_erase  FN(int, 0x80071088, u32, u32)
-#define fl_write  FN(int, 0x80071608, u32, const u8 *, u32)
+/* NOT the checked wrappers 0x80071088 / 0x80071608: they only accept erase 0x20000..0x2ffff and write below 0x30000 or at 0x40000 (assert, return -1, found by disassembly 2026-12-21), so
+ * 0x1ff000 was silently refused. The unchecked functions below have the same arguments (offset, [buffer,] length). */
+#define fl_erase  FN(int, 0x8007032c, u32, u32)
+#define fl_write  FN(int, 0x800713d8, u32, const u8 *, u32)
 #define JIMG_OFF  0x1ff000
 #define RAM_ENABLED (*(volatile u32 *)0x8001a470)
 __attribute__((used))
