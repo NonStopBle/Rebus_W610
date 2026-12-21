@@ -246,7 +246,7 @@ stub_rx:
 .globl stub_disc
 stub_disc:
     lui   $t9, 0x9c11
-    ori   $t9, $t9, 0x480c
+    ori   $t9, $t9, 0x400c        /* MB_BASE + 12 (modbus.ld); check_flash.py asserts it */
     jr    $t9
     nop
 
