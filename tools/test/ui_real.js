@@ -3,6 +3,7 @@
 // Never done: factory reset (only checked that the dialog can be cancelled), real password change, Wi-Fi/IP change, firmware upload.
 // Every value that is changed is put back at the end. Exit code 1 on any FAIL.
 const path = require('path'), http = require('http');
+const jobsImg = require('./jobs_img.js');
 const puppeteer = require(path.join(__dirname, '../build/ui/node_modules/puppeteer-core'));
 const H = process.argv[2] && !process.argv[2].startsWith('--') ? process.argv[2] : '192.168.2.100', DOREBOOT = process.argv.includes('--reboot');
 const AUTH = 'Basic ' + Buffer.from('admin:admin').toString('base64'), fails = [], sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -82,18 +83,17 @@ const status = async id => (await pg.$eval('#' + id, e => e.innerText).catch(() 
     });
     await T('modbus panel round trip', async () => {
       await section('application'); await sleep(800);
-      const before = start.ModbusPoll_Time;
+      const before = await jobsImg.get(H);
       await pg.evaluate(() => { const l = [...document.querySelectorAll('button')].find(b => /add unit/i.test(b.innerText)); l && l.click(); });
       await sleep(300);
       const cards = await pg.$$eval('.device-card', c => c.length); say(cards > 0, 'Add Unit ID creates a card (' + cards + ' cards)');
       await pg.evaluate(() => saveModbus()); await sleep(5000);
-      const after = (await cfg('app_config.html')).ModbusPoll_Time;
-      say(after && after.length > 3, 'saved job text on board: ' + (after || '').slice(0, 70));
+      const after = await jobsImg.get(H);
+      say(!!after, 'saved job image on board: ' + jobsImg.describe(after));
       await open(); await section('application'); await sleep(1500);
       const again = await pg.$$eval('.device-card', c => c.length); say(again == cards, 'reload shows the same ' + again + ' cards');
-      // restore
-      require('child_process').execFileSync('curl', ['-s', '-m', '10', '-u', 'admin:admin', '-d', 'CMD=Application', '-d', 'GO=app_config.html', '--data-urlencode', 'SET0=' + 0x123f0200 + '=' + before, 'http://' + H + '/EN/do_cmd.html']);   // put the job text back
-      say((await cfg('app_config.html')).ModbusPoll_Time == before, 'job text put back');
+      // restore the job image
+      say(before ? await jobsImg.put(H, before) : true, before ? 'job image put back' : 'no job image before; the test image stays');
     });
     await T('live values', async () => {
       await section('application'); await sleep(500);
