@@ -113,3 +113,11 @@ Now (`src/udpacl.c`, `src/udpsock.c`): the call `recvfrom` at 0x800201b8 and the
 * KICK: the page appends `;seq * 256 + slot` (255 = all) to the access control text (same key `M2M_REMOTE_HRTPAT`); a new seq removes the slot (Specify: revoked). **Never write `SYS_RM_EN` (0x01070100):** the stock web server reads it as "remote management enable" (with `RMIP` 0x01080300 and `RMPORT` 0x01090100) and starts its Wi-Fi-side listener on port 80 only if it is 1; the first KICK build wrote KICK numbers there and `http://<Wi-Fi IP>/` was refused (found 2026-12-16 in the stock code at 0x8000b0f0-0x8000b1e8, cured by writing 1 back). `vals.html`: `A,<text>` and `Q,<slot>,<ip>,<port>,<rx>,<tx>,<age>,<revoked>` lines.
 * Race: the stock receive thread, the engine thread and the page handler touch the table without a lock; the worst case is one datagram dropped or one reply skipped while a setting is applied.
 * Space: the Modbus block grew from 12288 to 16384 bytes (`modbus.ld`, `MB`, `stub_disc` target 0x480c); 14,832 used.
+
+## Code in RAM (2026-12-22, image tasks 6 and 7)
+
+The Modbus block is now one link with two places (`src/modbus.ld`): the engine (`modbus.c`), the socket hooks
+(`udpsock.c`, `udpacl.c`, `conmon.c`, `disc.c`), `cm_dispatch` and libgcc run from the RAM area at 0x802CD700
+(`ram.bin`, unpacked with the image, heap base moved to 0x802ED700). The flash block at 0x9c114000 keeps the entry
+words, two far jumps into RAM, the web handlers (`uipage.c`, `jobs_up.c`) and all tables: 3,696 of 18,432 bytes,
+so it has room again. Details: `docs/firmware_skill.md` 9.5. Not flashed yet.

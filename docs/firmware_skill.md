@@ -28,12 +28,17 @@ Read these first. Every one of them is a scar.
 1. **Back up the whole flash over SPI before anything else**, and trust a dump only when two reads
    are byte-identical. `dumps/backup_good.bin` is the master copy. The build patches *this file*,
    so never overwrite it. (`dumps/bak1.bin` is a known bad read.)
-2. **The unpacked firmware must stay exactly as big as stock** (2352640 bytes). Making it bigger,
-   even with zeros and no new code, boot looped (one trial, but it matched four other loops).
+2. **The image's own unpacker must have its limits patched, and the unpacker simulation must pass.**
+   The stub at the start of the uImage data has the stock compressed stream end built in; a longer
+   stream is cut off and corrupted (that was every early boot loop, not the unpacked size).
+   `tools/build/loader.py` moves the limits to the real image end and `simulate()` replays the unpacker
+   on the PC; `patch_join.py` and `mkupload_join.py` assert it. The unpacked image may grow, up to
+   0x80400000 (asserted). Old rule, now retired: "unpacked size equal to stock" (section 9.4).
 3. **The uploaded image must stay under `0xCE000` bytes** (web upload limit). The build asserts it.
 4. **Our big code does not live in RAM.** It sits after the compressed firmware and runs straight
    from flash (execute in place, "XIP"). Only about 1.1 KB of hooks/stubs live in RAM, over the old
-   heartbeat function.
+   heartbeat function. Planned (task 7, built, not yet flashed): hot Modbus code moves to a 128 KB
+   RAM area at 0x802CD700 above the stock BSS (section 9.5); setup code, web handlers and tables stay in flash.
 5. **Code running from flash must not run while flash is being written.** Upload firmware or save
    settings with the Wi-Fi network the board uses *off* (or the board set to WPA2PSK), so none of
    our hooks execute during the write.
@@ -134,7 +139,7 @@ fwA lives at flash `0x50000`, region size `0x100000`.
 ```
 0x50000  uImage header (64 bytes)
          [12:16] data size (big endian)     [4:8] header CRC32     [24:28] data CRC32
-0x50040  9280-byte loader stub (identical in every image; build checks it)
+0x50040  9280-byte unpacker stub (stock except 15 limit fields; build checks it, section 9.4)
          then LZMA "alone" stream (props 0x5d, dict 8 MB, lc3 lp0 pb2) -> unpacked firmware
          then (our addition) 0xFF padding up to the flash code, then our flash code
 ```
@@ -349,7 +354,7 @@ CFLAGS = -Os -march=24kc -mno-abicalls -fno-pic -G0 -ffreestanding -fno-jump-tab
 
 ### 4.6 Space tricks
 
-* *Do not grow the unpacked firmware.* Replace dead or unused code instead. Candidate dead blocks
+* *Growing the unpacked firmware is allowed now* (unpacker patched, 9.4; RAM area 9.5), but RAM space costs heap, so still prefer replacing dead or unused code. *(Old rule: do not grow it.)* Candidate dead blocks
   (not used): `0x8001a498-0x8001bc2c` (6036 B) and `0x8001f508-0x8001fd28` (2080 B) belonging to the
   FTP-upgrade and remote-monitor threads (see `FOUNDATION.md`, not built into the current image).
 * *Shrink the compressed image* by blanking comments in all web pages (replace with spaces, same
@@ -566,7 +571,7 @@ select.
 | RAM code | `poll_join.c` + `hooks.S` linked by `poll.ld` | `ASSERT` messages: too big, entry address, writable data |
 | `check_flash.py` | zero `g_rng_function`, entry magic, every slot targets the right symbol, flash code `< 0x5800 - 64`, stubs inside `0x8001a00c..0x8001a470`, `MGMT_TX_ENTRY` equals slot 5 | read the assertion text |
 | `patch_join.py` | unpack stock `dumps/backup_good.bin`, apply every `put()`, edit pages, recompress | an assertion shows the old word differs (wrong firmware) or a page does not fit |
-| `mkupload_join.py` | repack, CRCs, verify unpacked size equals stock, verify **only expected bytes differ** (allowlist), loader/ID unchanged, size under `0xce000` | "unexpected change" lists the address: add it to the allowlist only if intended |
+| `mkupload_join.py` | repack, CRCs, verify unpacked = stock + zero BSS padding + RAM area (heap base words checked), unpacker = stock except the 15 limit fields and `simulate()` gives exactly the intended bytes, verify **only expected bytes differ** (allowlist), loader/ID unchanged, size under `0xce000` | "unexpected change" lists the address: add it to the allowlist only if intended |
 
 The build is reproducible: `firmware/usr_w610_wpa3.img` must be byte-identical to what `./build.sh`
 makes from the same sources (hash in `firmware/SHA256SUMS`). Update the file and the sum when you
@@ -756,14 +761,14 @@ since 13:00. Full figures: `docs/WPA3.md` ("Restart fix, forged deauth handling,
 | Added thread + code in a reserved area above the heap | boot loop (~8 s period) | Do not add code or raise the heap base |
 | Same, but the poll thread waited for the UART | still looped | The wait was not the cause |
 | Control image: stock + title text edit only | boots | Web upload itself works; the loop is in how code is added |
-| `upload_pad`: only zero padding to `0x802ed700` + raised heap, no thread | looped on first boot | Growing the unpacked image loops. Keep the size equal to stock |
+| `upload_pad`: only zero padding to `0x802ed700` + raised heap, no thread | looped on first boot | Then read as "growing the unpacked image loops". Real cause (9.4): its stream ran past the unpacker's built-in end. Boots with the unpacker patched |
 | Heartbeat function replaced in place, same size (poll_v2 ... v5) | stable (several restarts and power cycles) | **This is the recipe**: in-place replacement, wait for UART, wait before acting |
 | Flash-resident code after the compressed stream | stable | Room for big code without growing the image |
 
-Recipe for any new build: replace in place; unpacked size equal to stock; wait until `DATA_UART` is non-zero
+Recipe for any new build: unpacker limits patched and simulation passes (9.4); replace in place where you can; wait until `DATA_UART` is non-zero
 then 5 s; take the UART mutex around `uart_write`; send only when the web setting allows and TX is not blocked;
 no added threads; no page text edits that move bytes; host test first; keep SPI restore ready.
-*(Not proven: the root cause of the early loops. We only know what avoids them.)*
+*(Root cause found 2026-12-22, see 9.4 and 9.5: the "unpacked size equal to stock" rule is replaced by "unpacker limits patched, simulation passes".)*
 
 ### 9.2 The rare hang
 
@@ -777,6 +782,112 @@ be the same. **Open.** Keep doing restart tests on every build; do the **power c
 
 Unplug the board's power for 5 s, replug, wait for ping/web, check the Wi-Fi join, repeat at least
 five times. It has not been done on the 2026-12-15 build. Say so in the log until it is.
+
+### 9.4 The image's own unpacker, and why the size rule is gone (2026-12-22)
+
+**What runs at boot.** U-Boot checks the uImage CRCs, copies the data (not compressed for U-Boot) to its load
+address 0x80500000 and jumps there. The first 9280 bytes of the data are a small unpacker (the "stub"); the LZMA
+"alone" stream follows at 0x80502440. The stub, read with
+`objdump -D -b binary -m mips:isa32r2 -EL --adjust-vma=0x80500000` on `backup_good.bin[0x50040:]`:
+
+| Address | What it does |
+|---|---|
+| 0x80500000 | `j 0x80500040`, then a small header (load 0x80000400, a word 0xc93d0 = length of the whole uImage data, stub + stream, same as the uImage header size, version text); not read by the code below, left stock |
+| 0x80500060 | saves sp/ra/gp under 0x80500000, sets sp = 0x804ffff0 (stack grows **down** from the stub) |
+| 0x80500078-a0 | clears its own BSS: 0x805c93d0..0x805c93d8 (two words) |
+| 0x805000b0 | `a0` = work area base 0x805ca3e0 (= BSS + 0x1010), calls main 0x8050020c |
+| 0x8050020c | prints `Z` on the UART-lite TX 0xB0000C04 (`putc` 0x80500118, busy-wait after each byte) |
+| 0x80500238/44 | input end = 0x805c93cf (`lui a1,0x805d; addiu a1,-27697`); length = end - 0x80502440 |
+| 0x80500250-64 | stores work base at BSS+0 and work end (base + 64 KB) at BSS+4 |
+| 0x80500190 | LZMA decode (decoder 0x805022b0) into the output pointer from the table at 0x80502428 |
+| after decode | prints `z`; success: `O` `K`, cache flush (0x805000d8), `\n`, `jalr` to the entry from that table; failure: `E`, returns to U-Boot |
+| 0x80500138 | bump allocator for the LZMA state: reads/advances the pointer word at BSS+0 |
+
+**The bug.** Input end, BSS and work area are constants that match the stock stream exactly (stock stream ends at
+0x805c93cf, BSS right after). Our images add bytes to the stream, so: (1) the decoder is told the stream is shorter
+than it is, and (2) the BSS clear and the two stored words land *inside* our stream, 8 bytes overwritten, and the
+LZMA state (64 KB) is built over the next part of it. Whether that loops depends on where the stream ends: if the
+overwrite hits compressed data the decode goes wrong (bad code or `E` and U-Boot resets, which looked like a "boot
+loop at size X"); if the stream only just passes the end, the cut loses the last few KB of `.data` and it may still
+boot. The table in 9.1 is exactly that: every looping image had its stream end past 0x805c93cf, and the
+simulation reproduces each one (upload_modbus decode error; upload_pad, step2, split s2 corrupt bytes).
+So the limit was the **compressed stream length**, not the unpacked size. "Equal unpacked size" only worked because it
+kept the stream short.
+
+**The fix (`tools/build/loader.py`).** `SITES` lists 15 instruction halves (`lui` high half or 16-bit low half of an
+`addiu`/`lw`/`sw`) that build those three addresses. `patch(body)` first checks every one still holds the stock value
+(`check_stock`, so a different stub is refused), then sets BSS = image end rounded up to 16, input end = BSS - 1,
+work area = BSS + 0x1010 (stock spacing), using `_hi(v) = (v + 0x8000) >> 16` because the low half is
+sign-extended. Nothing else in the stub changes; patching the stock image gives the stock image back byte for byte.
+`simulate(body)` builds the RAM the stub sees (the body, the two BSS words, a 64 KB work area filled with 0xA5),
+cuts the stream at the input end the stub will use, and LZMA-decodes it; it raises if the output is short.
+`patch_join.py` patches and asserts `simulate(body) == unpacked`; `mkupload_join.py` checks again on the final
+image (stub = stock except the sites, simulation = the intended unpacked bytes). Run it by hand on any image:
+`python3 tools/build/loader.py some.img` (prints `as is: OK` or `FAILS`), or
+`python3 tools/build/loader.py old.img fixed.img` to patch and fix the CRCs.
+
+**Limits that remain.**
+* Web upload length `< 0xce000` (section 2). The decoder writes below 0x80400000 and the work area sits above
+  the image end at 0x805..., so they cannot meet; the real limit is that the work area end (BSS + 0x1010 + 64 KB)
+  stays inside RAM. With current builds the work area ends 0x805deef0 (stock 0x805da3e0): proven free on the board
+  (task 3, p_upload_pad; task 4 current build, restart + power cycle).
+* The unpacked image is written from 0x80000400 upward and must end below 0x80400000, under the stub's stack
+  (asserted). The RAM area and heap base rules are in 9.5.
+* The stub header word 0xc93d0 (uImage data length, stub + stream; the stream alone is 0xc6f90) is not updated; nothing in the boot path was seen to read it. If a future stub
+  differs, `check_stock` stops the build: redo this analysis, do not force it.
+
+**How it was proven.** The old `upload_pad` image looped with the stock stub; the same image with only the 15
+fields patched (`build/proof/p_upload_pad.img`) booted and stayed up, and telnet `reg r BC050000` showed its CRCs in
+fwA. One changed thing, loop gone: the cause is proven (`logs/flash_proofpad.log`).
+
+### 9.5 The real cause, and the RAM area above the BSS (2026-12-22)
+
+Cause and fix of the early loops: see 9.4.
+
+With that, the unpacked image may grow. How the RAM area works (`src/modbus.ld`, `src/ram.c`, `patch_join.py`):
+* Stock RAM: code and data 0x80000400-0x8023EA00, BSS cleared at start up to 0x802CD6DC, heap 0x802CD6E0-0x805D6000
+  (start-up at 0x801a3784 builds base with `lui a1,0x802d` / `addiu a1,-10528`; end `0x805d6000`; size = end - base).
+* The build pads the unpacked image with zeros over the BSS up to `RAM_BASE` 0x802CD700 (zeros compress to almost
+  nothing; the BSS clear zeroes them again), appends `ram.bin` (128 KB `RAM_RES`), and moves the heap base to
+  0x802ED700 by patching those two words. Heap loses 128 KB (about 1.3 MB was free).
+* The unpacker writes from 0x80000400 upward and its stack grows down from 0x80500000, so the build asserts the
+  unpacked end stays below 0x80400000.
+* Code in the RAM area runs from RAM, not over SPI (flash code at 0x9C.. is cached but each cache miss reads SPI).
+* Image task 7 (2026-12-22): `src/modbus.ld` links the Modbus block once into two places: FLASH 0x9c114000 (entry
+  words, far jumps `mb_far`/`cm_far`, web handlers `uipage.c`/`jobs_up.c`, every `.rodata`) and RAM 0x802cd700
+  (`ram.c` header first, then `modbus.c`, `udpsock.c`, `udpacl.c`, `conmon.c`, `disc.c`, `cm_dispatch`, libgcc).
+  `build.sh` compiles each file to `mb_<name>.o` (the linker script picks flash files by that name) with
+  `-mlong-calls`, so calls between flash and RAM are `jalr`. A `j`/`jal` only reaches inside its own 256 MB segment
+  (0x8.. vs 0x9..): that is why the entry words at block+4 and block+12 jump to a 4-instruction far jump
+  (`lui t9; addiu t9; jr t9; nop`) in flash, which `check_flash.py` decodes and checks against the symbols.
+  Callers (poll thread MB_RUN, `stub_disc`, the `gw_write` trampoline in `ui_slot.py`) did not change.
+  To move another file to flash, add `*mb_<name>.o(.text*)` to the FLASH `.text` line; everything else lands in RAM.
+* Check on the board: telnet `os`, `reg r 802CD700` should read 0x314D4152 ("RAM1"), then 0x802CD700, 0x20000, 0x802ED700.
+* `RAM_BASE`/`RAM_RES` appear in `modbus.ld`, `ram.c`, `patch_join.py`, `mkupload_join.py`, `check_flash.py`: change them together.
+
+### 9.6 U-Boot, fwB and Image1Try (2026-12-22, PC disassembly of dumps/uboot.bin)
+
+How it was read: U-Boot 1.1.3 runs from flash at 0xBC000000 as PIC code; `gp` = 0xBC016150 (word at 0xBC000B58),
+and every call or string goes through the GOT (`lw t9,k(gp)` = word at gp+k; strings are GOT page 0xBC010000 + the
+following `addiu`). Disassemble with `objdump -b binary -m mips:isa32r2 -EL --adjust-vma=0xbc000000`.
+
+* Flash use: U-Boot 0x000000, env 0x030000 (4 KB of data with CRC inside a 64 KB block; saveenv reads the block,
+  erases 64 KB, writes it back; constant at 0xBC015880), fwA 0x050000, fwB 0x150000. Nothing reads or writes
+  0x1F0000-0x1FFFFF beyond the fwB image, so the binary job sector 0x1FF000 is safe from U-Boot.
+* Default boot (menu choice 3 after `bootdelay`, code 0xBC0022B4): `bootm 0xbc050000`. If `bootm` returns (bad
+  magic, header CRC or data CRC), it runs `bootm 0xbc150000` = fwB. An image that passes the CRCs but crashes or
+  loops later does NOT fall back.
+* Reload button: read once at start (GPIO data 0xB0000624 bit 2 low, prints "Reload button pressed!"), stored in the
+  byte at 0xBC016744. `do_bootm` (0xBC00A3B4) then boots 0xbc150000 (fwB) whatever address it was given.
+  So **holding Reload while powering on boots the stock fwB**: a recovery path without SPI when fwA boot loops.
+* `Image1Try`: in `do_bootm`, unless env `Image1Stable` is "1", it sets `Image1Try` to 1 or its value + 1 and saves
+  the env (a 64 KB erase on every boot). No code reads the count to choose an image, and the eCos firmware
+  contains no `Image1`/env strings, so nothing resets it. The dumps hold `Image1Try=4` (not yet checked on the board
+  whether it grows: telnet `os`, `reg r BC030000` onward, before and after a restart).
+* fwB: stock USR image "zxrouter", V3.1.1.0, built 2016-12-05, 713,924 bytes, CRC good, ends at 0x1FE4C4.
+* Decision (proposed): keep fwB untouched as the recovery image (Reload at power-on, or fwA CRC failure); it is
+  worth more than the 704 KB. Use the free tail 0x1FF000 only. Not known yet: whether fwB's own web upload writes
+  to fwA (0x050000), which would make Reload + web upload a full SPI-free recovery.
 
 ---------------------------------------------------------------------------------------------
 
