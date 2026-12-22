@@ -1,10 +1,25 @@
 .set noreorder
 .section .entry0,"ax"
-j modbus_run
+j mb_far
 nop
 .section .entry1,"ax"
-j cm_dispatch
+j cm_far
 nop
+
+/* Image task 7: modbus_run and cm_dispatch run from the RAM area (0x802cd7xx, see modbus.ld). j cannot reach
+ * 0x80.. from 0x9c.., so the entry words jump here first. t9 is free on both paths (cm_dispatch overwrites it first;
+ * modbus_run is a normal call), a0-a3, t8 and ra are kept. */
+.section .far,"ax"
+mb_far:
+    lui   $t9, %hi(modbus_run)
+    addiu $t9, $t9, %lo(modbus_run)
+    jr    $t9
+    nop
+cm_far:
+    lui   $t9, %hi(cm_dispatch)
+    addiu $t9, $t9, %lo(cm_dispatch)
+    jr    $t9
+    nop
 
 /* Connection Monitor hooks (conmon.c). RAM stub_disc is entered with t8 = 0xC4C0xxxx: "lui t8,0xC4C0|id" is the second instruction of each hooked stock function,
  * and the first one is "j stub_disc". Any other t8 is the Socket B recv hook: on to disc_recv. For a hooked function the two displaced instructions run

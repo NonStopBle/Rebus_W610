@@ -366,6 +366,23 @@ print('other pages blanked', count, 'saved', saved, 'Chinese pages blanked', zh_
 assert zh_n == len(ZH)
 exec(open('../tools/build/ui_slot.py').read())          # single-page web UI
 assert len(new) == len(old)
+# RAM area (image task 6): pad the unpacked image over the stock BSS (zeros; start-up clears it anyway) up to RAM_BASE,
+# put ram.bin there and move the heap base (stock 0x802cd6e0, heap end 0x805d6000 stays) above it.
+# The unpacker writes its output from 0x80000400 up; its stack grows down from 0x80500000.
+RAM_BASE, RAM_RES, BSS_END = 0x802cd700, 0x20000, 0x802cd6e0
+ram = open('ram.bin', 'rb').read()
+assert len(ram) <= RAM_RES and ram[:4] == b'RAM1', 'RAM area'
+assert len(new) == 0x8023ea00 - LOAD
+new = new.ljust(RAM_BASE - LOAD, b'\0') + ram.ljust(RAM_RES, b'\0')
+assert LOAD + len(new) <= 0x80400000, 'unpacked image reaches the unpacker'
+def put_lo(va, was, now):
+    global new
+    o = va - LOAD
+    assert new[o:o+4] == struct.pack('<I', was), ('unexpected word at', hex(va))
+    new = new[:o] + struct.pack('<I', now) + new[o+4:]
+HEAP = RAM_BASE + RAM_RES
+put_lo(0x801a3784, 0x3c05802d, 0x3c050000 | ((HEAP + 0x8000) >> 16))   # lui   a1, heap base
+put_lo(0x801a378c, 0x24a5d6e0, 0x24a50000 | (HEAP & 0xffff))           # addiu a1
 flt = [{'id': lzma.FILTER_LZMA1, 'preset': 9, 'dict_size': 1 << 23, 'lc': 3, 'lp': 0, 'pb': 2}]
 c = bytearray(lzma.compress(new, format=lzma.FORMAT_ALONE, filters=flt))
 c[5:13] = struct.pack('<Q', len(new))

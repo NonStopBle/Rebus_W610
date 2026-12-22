@@ -16,15 +16,23 @@ assert j(52) == s['sae_action'] and j(60) == s['sae_disassoc'] and j(68) == s['s
 p = syms('poll_join.elf')
 assert all(0x8001a00c <= p[n] < 0x8001a470 for n in ('stub_keyver', 'stub_strcmp', 'stub_casecmp', 'stub_ptk', 'stub_akm', 'stub_scan', 'stub_batx', 'stub_survey', 'stub_rx', 'stub_disc', 'stub_classify', 'hook_auth_req', 'hook_auth_rsp'))
 m = syms('modbus.elf'); mb = open('modbus.bin', 'rb').read()
-assert mb[:4] == b'SUBM' and len(mb) <= 0x4800 and 0x9c114000 + 0x4800 == 0x9c118800 and m["modbus_run"] > 0x9c114000, 'modbus block'
-assert (int.from_bytes(mb[4:8], 'little') & 0x3ffffff) << 2 | 0x90000000 == m['modbus_run']
+assert mb[:4] == b'SUBM' and len(mb) <= 0x4800 and 0x9c114000 + 0x4800 == 0x9c118800, 'modbus block'
+# entry words jump to far jumps (lui/addiu t9; jr t9) in flash, which go to modbus_run / cm_dispatch in the RAM area (image task 7)
+ram = open('ram.bin', 'rb').read()
+assert ram[:4] == b'RAM1' and len(ram) <= 0x20000, 'RAM area'
+def _far(word_at):
+    t = (int.from_bytes(mb[word_at:word_at+4], 'little') & 0x3ffffff) << 2 | 0x90000000
+    o = t - 0x9c114000; w = [int.from_bytes(mb[o+4*i:o+4*i+4], 'little') for i in range(3)]
+    assert w[0] >> 16 == 0x3c19 and w[1] >> 16 == 0x2739 and w[2] == 0x03200008, ('not a far jump', hex(t))
+    return ((w[0] & 0xffff) << 16) + (w[1] & 0xffff) - ((w[1] & 0x8000) << 1)
+assert _far(4) == m['modbus_run'] and 0x802cd700 < m['modbus_run'] < 0x802cd700 + len(ram), 'entry word 1'
+assert _far(12) == m['cm_dispatch'] and 0x802cd700 < m['cm_dispatch'] < 0x802cd700 + len(ram), 'entry word 3'
 # stub_disc (hooks.S) jumps to cm_dispatch = block + 12: its literal must follow the block address (a stale 0x480c boot looped Builds A and C)
 import re as _re
 _h = open('../src/hooks.S').read()
 _m = _re.search(r'stub_disc:\s*lui\s+\$t9, (0x\w+)\s*ori\s+\$t9, \$t9, (0x\w+)', _h)
-_w = int.from_bytes(mb[12:16], 'little')   # word 3 of the block must be "j cm_dispatch"
-assert (int(_m[1], 16) << 16 | int(_m[2], 16)) == 0x9c114000 + 12 and _w >> 26 == 2 and (_w & 0x3ffffff) << 2 | 0x90000000 == m['cm_dispatch'], 'stub_disc target is not the j cm_dispatch word of the block'
-print('modbus.bin OK', len(mb), 'of', 0x4800, 'bytes')
+assert (int(_m[1], 16) << 16 | int(_m[2], 16)) == 0x9c114000 + 12, 'stub_disc target is not the cm_dispatch entry word of the block'
+print('modbus.bin OK', len(mb), 'of', 0x4800, 'bytes; ram.bin', len(ram), 'of', 0x20000)
 print('flash.bin OK', len(b), 'bytes; poll region', len(open('poll_join.bin', 'rb').read()), 'of 1124')
 import re
 assert int(re.search(r'MGMT_TX_ENTRY (0x\w+?)u', open('../src/join.c').read())[1], 16) == 0x9c118800 + 44, 'stale MGMT_TX_ENTRY'

@@ -32,10 +32,13 @@ ${CROSS}gcc $FFLAGS -Wl,--gc-sections -Wl,--build-id=none -Wl,-e,sae_send -T ../
     ../src/entry.S ../src/join.c ../src/init.c ../src/beat.c ../src/mem.c $S/sae.c $S/sha256.c $U/uECC.c -lgcc -o flash.elf
 ${CROSS}objcopy -O binary -j .text flash.elf flash.bin
 
-echo "== Modbus block (18432 bytes just before the flash code)"
-${CROSS}gcc $CFLAGS -ffunction-sections -fno-builtin -I../src -Wl,--build-id=none -Wl,-e,modbus_run -T ../src/modbus.ld \
-    ../src/modbus_entry.S ../src/modbus.c ../src/uipage.c ../src/jobs_up.c ../src/disc.c ../src/conmon.c ../src/udpacl.c ../src/udpsock.c -lgcc -o modbus.elf
+echo "== Modbus block: flash 0x9c114000 (18432 bytes, web handlers + tables) and RAM area 0x802cd700 (hot code, heap moved up)"
+for f in modbus_entry.S modbus.c uipage.c jobs_up.c disc.c conmon.c udpacl.c udpsock.c ram.c; do
+    ${CROSS}gcc $CFLAGS -mlong-calls -ffunction-sections -fno-builtin -I../src -c ../src/$f -o mb_${f%.*}.o
+done
+${CROSS}gcc $CFLAGS -Wl,--build-id=none -Wl,-e,modbus_run -T ../src/modbus.ld mb_modbus_entry.o mb_modbus.o mb_uipage.o mb_jobs_up.o mb_disc.o mb_conmon.o mb_udpacl.o mb_udpsock.o mb_ram.o -lgcc -o modbus.elf
 ${CROSS}objcopy -O binary -j .text modbus.elf modbus.bin
+${CROSS}objcopy -O binary -j .ram modbus.elf ram.bin
 
 echo "== RAM code (poll thread and hook stubs)"
 ${CROSS}gcc $CFLAGS -I../src -Wl,--build-id=none -T ../src/poll.ld ../src/poll_join.c ../src/hooks.S -o poll_join.elf

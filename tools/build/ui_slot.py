@@ -129,7 +129,7 @@ print('old web pages blanked, saved', _saved, 'bytes; left alone:', len(_skipped
 # (0x9c11....) from 0x8002...., so each call goes to a 4-instruction trampoline in the unused part of the UI slot (zeros after the redirect page,
 # in RAM like the rest of the image), which jumps to gw_write in the Modbus block. With the bridge off gw_write only calls uart_write.
 _gw = int(subprocess.check_output(['mipsel-linux-gnu-nm', 'modbus.elf']).decode().split(' T gw_write')[0].split('\n')[-1].split()[0], 16)
-assert _gw >> 16 == 0x9c11, hex(_gw)
+assert _gw >> 16 == 0x9c11 or 0x802cd700 < _gw < 0x802ed700, hex(_gw)   # RAM area since image task 7
 GW_SITES = (0x80024ee8, 0x80025ce0, 0x800264c8, 0x80027014, 0x800277dc, 0x80027f50)
 _tr = _off[0] + 0x100; _trva = _tr + UI_LOAD
 assert new[_tr:_tr + 16] == bytes(16) and _tr + 16 < _off[0] + _run
