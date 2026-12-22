@@ -15,7 +15,11 @@ new, old = unpack(img), unpack(stock)
 assert full[0x50000+len(img):0x150000].count(0xff) == 0x100000 - len(img), 'data after image'
 assert full[:0x50000] == stock_full[:0x50000] and full[0x150000:] == stock_full[0x150000:]
 assert len(img) < 0xce000, 'too big for web upload'
-assert img[136:156] == stock[136:156] and img[64:64+9280] == stock[64:64+9280], 'ID/loader differ'
+exec(open('../tools/build/loader.py').read().split("if __name__")[0])
+assert img[136:156] == stock[136:156], 'ID differs'
+assert patch(stock[64:64+9280] + bytes(len(img) - 64 - 9280))[:9280] == img[64:64+9280], 'loader differs from stock beyond the limit patch'
+assert simulate(img[64:]) == new, 'unpacker would not unpack this image'
+print('unpacker limits (input end, BSS):', [hex(x) for x in read_limits(img[64:])])
 assert len(new) == len(old)
 diff = [i for i in range(len(new)) if new[i] != old[i]]
 words = [0x8023d494, 0x80009f34, 0x800201b8, 0x800177f4, 0x80028c38, 0x800207d8, 0x800207dc, 0x8009bbbc, 0x801e2644, 0x801e2648, 0x801e264c, 0x801e2650, 0x800dec24, 0x800dc168, 0x800dc16c, 0x800dc170, 0x800da7b4, 0x800da7b8, 0x800ddf6c, 0x801ab590, 0x801ab594, 0x800e2b08, 0x800e2b0c, 0x800a2424, 0x800a2430, 0x800a248c, 0x800a2494,

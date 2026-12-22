@@ -382,6 +382,9 @@ assert len(body) <= AT - MB - UI_RES, 'compressed image reaches the UI in flash'
 print('free before the UI in flash', AT - MB - UI_RES - len(body))
 body = body.ljust(AT - MB - UI_RES, b'\xff') + ui_blob.ljust(UI_RES, b'\xff') + mb.ljust(MB, b'\xff') + open('flash.bin', 'rb').read()
 assert 64 + len(body) <= REGION
+exec(open('../tools/build/loader.py').read().split("if __name__")[0])   # unpacker limits -> image end
+body = patch(body)
+assert simulate(body) == new, 'unpacker simulation'
 hdr[12:16] = struct.pack('>I', len(body)); hdr[24:28] = struct.pack('>I', zlib.crc32(body))
 hdr[4:8] = bytes(4); hdr[4:8] = struct.pack('>I', zlib.crc32(hdr))
 img = bytes(hdr) + body
