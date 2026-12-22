@@ -142,7 +142,7 @@ Known (2026-12-22, disassembly + PC simulation):
 Tasks:
 1. [*] (PC only) Find every unpacker instruction that holds the stock end (15 sites) and write `tools/build/loader.py` (patch + simulate). Patched stock == stock byte for byte.
 2. [*] (PC only) Build patches the unpacker to the image end (`patch_join.py`) and checks it with the simulation (`mkupload_join.py`). `./build.sh` passes. Not flashed.
-3. [ ] Board proof: web-upload the old `upload_pad` image with only the unpacker patched. If it boots, the cause is proven and the moved work area (now ends at 0x805deef0, stock 0x805da3e0) is safe. SPI restore ready, in tmux.
+3. [X] Board proof: web-upload the old `upload_pad` image with only the unpacker patched. If it boots, the cause is proven and the moved work area (now ends at 0x805deef0, stock 0x805da3e0) is safe. **2026-12-22: booted and stayed up** (ping and web for minutes; fwA header read with telnet `os` / `reg r BC050000..1C` matches the image: header CRC e669d431, data CRC 96357f74). The stock unpacker looped on this same image, so the cause is proven. `/EN/usr.html` 404 is expected: this old build has no `usr.html`. Log `logs/flash_proofpad.log`. Restart and power cycle not yet tested.
 4. [ ] Flash the current build with the patched unpacker; restart and power cycle test.
 5. [ ] Serial boot console: find TXD0 on the board, 3.3 V USB-TTL, 57600 (or 115200). Shows U-Boot, the unpacker `OK`/`E` and eCos crashes.
 6. [ ] Allow a bigger unpacked image: new RAM code from 0x802CD6E0 up, raise the heap base, drop the "unpacked size equal to stock" check. Boot test.
