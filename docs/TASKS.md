@@ -128,6 +128,28 @@ Concept: the USR way, fully. A single page that stays loaded; settings and live 
 11. [*] 2026-12-16 not reproduced: stepped load 1 to 8 parallel requests (`vals.html` and `/`, fresh connections, Python) all answered, slowest 0.3 s, board still up after. Earlier hang was seen with browser traffic, so keep-alive or open sockets may matter; browser-side test not done. Original note: the server stops answering (ping works, port 80 and telnet accept but are silent) after parallel load; stock firmware has it too. 4 parallel requests to `vals.html` already fail. Find the cause (heap or sockets), fix it in our handlers, and make the UI send one request at a time. Test with the stepped load test up to 8 parallel. **Update 2026-12-16 evening:** wired stalls were the 128-entry socket zone (closed connections hold a socket + tcpcb about 12 s): `maxsockets` is now 256 (+157 KB heap of 1477 KB free), wired 3 and 6 parallel loads all answered, slowest 1.4 s. The UI is a core page + a second script loaded on first use (`/EN/usr2.html`), both gzip + base64 (page 173,024 -> about 53 KB). Over Wi-Fi the stock driver sometimes writes a segment's own Ethernet/IP/TCP header over its first 66 payload bytes (7% of 53 KB loads, stock pages too, never wired), so the page checks the gzip CRC and reloads itself; other large Wi-Fi reads are not protected. Root cause in the stock Wi-Fi send path not found. Free clusters settle at 995,328 at idle (not a leak).
 12. [X] 2026-12-16 Real tests of Modbus configuration, polling and Copy Registers against simulated slaves (`rtu_sim14.py` on /dev/ttyUSB0), driven through the real UI in Chrome: `tools/test/ui_modbus.js` ALL PASSED (11 devices saved, board restarted, slaves 1-11 polled and 12-14 not, `vals.html` and Live Values match, job text restored)
 
+## Image and flash knowledge (infra, started 2026-12-22)
+
+Goal: know exactly why bigger images boot looped, remove the limit, and use the full flash and RAM.
+
+Known (2026-12-22, disassembly + PC simulation):
+* U-Boot copies the uImage data (no U-Boot compression) to 0x80500000 and jumps there. The image's own unpacker (first 9280 bytes) LZMA-decodes the stream at 0x80502440 into 0x80000400; its stack grows down from 0x80500000.
+* The stock unpacker has the stock stream end built in: input end 0x805c93cf, its 8-byte BSS at 0x805c93d0, LZMA work area 0x805ca3e0 + 64 KB. A longer compressed stream is cut off and 8 of its bytes are overwritten. **This, not the unpacked size, caused the early boot loops** (`upload_modbus`, `upload_pad`, `upload_step2`, `upload_s2` all fail the simulation; every image that booted passes, except `upload_title`, which loses its last 3 KB of data and still booted).
+* The unpacker prints `Z` / `z` / `OK` / `E` to 0xB0000C04, a register of the UART Lite block (0x10000C00, probably UART0). So a serial boot console exists; the pins are not found yet.
+* RAM 8 MB (MT7628KN): firmware 0x80000000-0x8023EA00, zeroed at start up to 0x802CD6E0, heap up to 0x805D6000.
+* Flash 2 MB: uboot 0x000000, fwA 0x050000, fwB 0x150000-0x1FFFFF (unused, `Image1Try` logic not understood). Web upload limit 0xCE000.
+
+Tasks:
+1. [*] (PC only) Find every unpacker instruction that holds the stock end (15 sites) and write `tools/build/loader.py` (patch + simulate). Patched stock == stock byte for byte.
+2. [*] (PC only) Build patches the unpacker to the image end (`patch_join.py`) and checks it with the simulation (`mkupload_join.py`). `./build.sh` passes. Not flashed.
+3. [X] Board proof: web-upload the old `upload_pad` image with only the unpacker patched. If it boots, the cause is proven and the moved work area (now ends at 0x805deef0, stock 0x805da3e0) is safe. **2026-12-22: booted and stayed up** (ping and web for minutes; fwA header read with telnet `os` / `reg r BC050000..1C` matches the image: header CRC e669d431, data CRC 96357f74). The stock unpacker looped on this same image, so the cause is proven. `/EN/usr.html` 404 is expected: this old build has no `usr.html`. Log `logs/flash_proofpad.log`. Restart and power cycle not yet tested.
+4. [ ] Flash the current build with the patched unpacker; restart and power cycle test.
+5. [ ] Serial boot console: find TXD0 on the board, 3.3 V USB-TTL, 57600 (or 115200). Shows U-Boot, the unpacker `OK`/`E` and eCos crashes.
+6. [ ] Allow a bigger unpacked image: new RAM code from 0x802CD6E0 up, raise the heap base, drop the "unpacked size equal to stock" check. Boot test.
+7. [ ] Move code in the flash tail that runs often into RAM; leave setup code and tables in flash.
+8. [ ] Bootloader and fwB: does U-Boot read the last sector (0x1FF000, binary jobs) or fwB? Understand `Image1Try`; then decide if fwB (1 MB) can be used.
+9. [ ] Update `docs/firmware_skill.md`: replace the rule "unpacked size equal to stock" with "unpacker limits patched, simulation passes", and explain the unpacker.
+
 ## Suggested order
 
 1. Fix or bound the hang.

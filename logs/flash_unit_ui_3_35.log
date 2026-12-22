@@ -1,0 +1,7 @@
+20:30:52 before: ['M,9ca525d480d1', 'V,7.03T.07', 'I,172.16.3.35']
+20:30:52 reboot sent
+20:30:58 web down
+20:31:13 web up
+20:33:13 upload to /EN/update_firmware.html: HTTP 200, reply 722 bytes, 120.0 s
+20:33:14 web down
+web did not go up

@@ -86,3 +86,8 @@ slaves [13, 14, 15, 16, 17, 18, 20, 21] jobs 72 /dev/ttyUSB0 57600
 13:37:02 answered 25/s skipped bytes 0
 13:37:07 answered 24/s skipped bytes 0
 13:37:12 answered 31/s skipped bytes 0
+Traceback (most recent call last):
+  File "/home/thinkpad/proj/Intern/USR/reverse/tools/test/rebus_sim.py", line 9, in <module>
+    jobs = json.load(open(sys.argv[1]))['jobs']
+                          ~~~~~~~~^^^
+IndexError: list index out of range

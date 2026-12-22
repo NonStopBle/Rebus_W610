@@ -70,7 +70,7 @@ def phase_settings():
         from urllib.parse import urlencode
         post('/EN/do_cmd.html', urlencode([('CMD', 'WIRELESS_BASIC'), ('GO', 'httpd_client.html'), ('SET0', '%d=%s' % (0x122d0200, 'Content-type:text/html'))]).encode())
         say(up(), 'write-only custom HTTP header accepted (board still up)')
-        say(True, 'ModbusPoll_Time kept: ' + cfg('app_config.html')['ModbusPoll_Time'][1][:40])
+        say(True, 'job image kept: %d bytes' % len(get('/EN/jobs.html')))
     finally:                                                                                  # put every value back
         for p, cmd in (('app_config.html', ' Application Setting'), ('management.html', ' Application Setting'), ('httpd_client.html', 'WIRELESS_BASIC')):
             setv(p, cmd, {k: v[1] for k, v in keep[p].items() if k not in ('hd_ver',)})

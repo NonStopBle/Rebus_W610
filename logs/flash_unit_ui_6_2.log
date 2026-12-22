@@ -1,0 +1,9 @@
+20:36:15 before: ['M,d4ad2058bd1d', 'V,7.03T.07', 'I,172.16.6.2']
+20:36:15 reboot sent
+20:36:23 web down
+20:37:10 web up
+20:37:26 upload to /EN/update_firmware.html: HTTP 200, reply 986 bytes, 16.6 s
+20:37:27 web down
+20:38:00 web up
+20:38:15 after: ['M,d4ad2058bd1d', 'V,7.03T.07', 'I,172.16.6.2']
+20:38:16 usr.html 53695 bytes, equals the build (53695 bytes)

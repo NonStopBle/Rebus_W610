@@ -8,7 +8,7 @@ const eq = (a, b, m) => assert.strictEqual(JSON.stringify(a), JSON.stringify(b),
   try {
     await sleep(500);
     const dom = await JSDOM.fromURL(base + '/', { runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true, beforeParse(w) { w.fetch = (u, o) => fetch(new URL(u, base), o); } });
-    const w = dom.window; await sleep(1500);
+    const w = dom.window; await sleep(1500); await new Promise(r => w.lazyLoad(r));   // the second script (Connection Monitor rows) loads on first use
     const $ = i => w.document.getElementById(i), vis = i => $(i).style.display != 'none';
     const state = async () => (await fetch(base + '/_state')).json();
     // text helpers

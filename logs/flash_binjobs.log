@@ -1,0 +1,10 @@
+10:07:09 before: ['M,9ca525d480d1', 'V,7.03T.07', 'I,172.16.3.35']
+10:07:10 reboot sent
+10:07:16 web down
+10:07:21 web up
+10:07:38 upload to /EN/update_firmware.html: HTTP 200, reply 986 bytes, 17.6 s
+10:07:38 web down
+10:10:32 web up
+10:11:20 after: []
+10:11:24 usr.html 0 bytes, DIFFERS from the build (54859 bytes)
+verification failed

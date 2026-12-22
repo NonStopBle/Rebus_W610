@@ -73,10 +73,10 @@ static u8 *num(u8 *p, u32 v)
 void vals_page(void *ctx, const u8 *unused)
 {
     const struct gw *g = (const struct gw *)RXB[2];
-    const struct mjob *t = g ? (const struct mjob *)g->jobs : 0;
+    const struct mtab *t = g ? (const struct mtab *)g->jobs : 0;
     u32 r = RXB[3];
     u32 *lk = lock_take();
-    u8 *b = g ? ((struct gw *)g)->vbuf : fw_alloc(VBUF_SZ), *p = b;
+    u8 *b = g ? ((struct gw *)g)->vbuf : fw_alloc(VBUF_SZ(0)), *p = b;
     if (!b) { lock_free(lk); return; }
     *p++ = 'M'; *p++ = ',';
     p = mac_hex(p);
@@ -130,11 +130,13 @@ void vals_page(void *ctx, const u8 *unused)
     if (r) {
         *p++ = 'R'; *p++ = ','; p = num(p, r >> 16 & 255); *p++ = ','; p = num(p, r >> 8 & 255); *p++ = ','; p = num(p, r & 255); *p++ = '\n';
     }
-    for (int i = 0; t && i < JOBS_MAX; i++) {
-        if (!t[i].used || !IS_READ(t[i].func)) continue;
-        *p++ = 'J'; *p++ = ','; p = num(p, t[i].src ? t[i].src : i + 1);   /* the register id of the packet: a follower has its source's */ *p++ = ','; p = num(p, t[i].slave); *p++ = ','; p = num(p, t[i].dtype);
-        *p++ = ','; *p++ = '0' + t[i].ok; *p++ = ',';
-        for (int k = 0; k < job_size(t[i].dtype); k++) { *p++ = "0123456789abcdef"[t[i].val[k] >> 4]; *p++ = "0123456789abcdef"[t[i].val[k] & 15]; }
+    for (int i = 0; t && i < t->nj; i++) {
+        const struct mjob *j = &t->job[i]; const struct mdef *f = job_def(t, i);
+        if (!j->used || !IS_READ(f->func)) continue;
+        *p++ = 'J'; *p++ = ','; p = num(p, j->src ? j->src : i + 1);   /* the register id of the packet: a follower has its source's */ *p++ = ','; p = num(p, j->slave); *p++ = ','; p = num(p, f->dtype);
+        *p++ = ','; *p++ = '0' + j->ok; *p++ = ',';
+        const u8 *v = job_val(t, i);
+        for (int k = 0; k < job_size(f->dtype); k++) { *p++ = "0123456789abcdef"[v[k] >> 4]; *p++ = "0123456789abcdef"[v[k] & 15]; }
         *p++ = '\n';
     }
     send_page(ctx, b, 0, p - b);

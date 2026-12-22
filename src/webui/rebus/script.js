@@ -1631,8 +1631,8 @@ function createNewDevice(data = null) {
                 </select>
                 <span style="font-size:11px;color:#888;">Interval(ms):</span>
                 <input type="number" class="d-interval" value="${interval}" style="width:80px;">
-                <span class="d-uid-label" style="font-size:11px;color:#888;display:none;">Unit ID:</span>
-                <input type="number" class="d-uid" value="${data?.uid ?? 1}" min="1" max="247" style="width:55px;display:none;" title="Modbus Unit ID of this device (it polls the registers it follows under this unit)" oninput="syncMirrorUnit(${dId})">
+                <span class="d-uid-label" style="font-size:11px;color:#888;">Unit ID:</span>
+                <input type="number" class="d-uid" value="${data?.uid ?? data?.regs?.[0]?.uid ?? 1}" min="1" max="247" style="width:55px;" title="Modbus Unit ID of this device (shared by all its registers)" oninput="devUnitChanged(${dId})">
                 <span style="font-size:11px;color:#888;" title="Follow another device's registers: this device polls the same register map under its own Unit ID, and stores no registers of its own">Copy Registers From:</span>
                 <select class="copy-from-select" data-dev-id="${dId}" onchange="copyDeviceRegisters(${dId}, this.value)">${getCopyFromOptionsHtml(dId)}</select>
                 <button class="action-btn" onclick="duplicateDevice(${dId})" title="Duplicate Device">DUP</button>
@@ -1729,12 +1729,13 @@ function duplicateDevice(id) {
     const bQty     = card.querySelector('.b-qty')?.value;
     const rows     = card.querySelectorAll('tbody tr');
     const regs     = [];
+    const newUid   = freeUnitId((parseInt(card.querySelector('.d-uid')?.value) || 0) + 1);
     rows.forEach(row => {
         const inp = row.querySelectorAll('input, select');
-        regs.push({ name: inp[1]?.value, func: inp[2]?.value, uid: inp[3]?.value,
+        regs.push({ name: inp[1]?.value, func: inp[2]?.value, uid: newUid,
             addr: inp[4]?.value, qty: inp[5]?.value, type: inp[6]?.value, val: inp[7]?.value });
     });
-    createNewDevice({ id: newId, name: name+' (Copy)', mode, interval,
+    createNewDevice({ id: newId, name: name+' (Copy)', mode, interval, uid: newUid,
         batch: { unit: bUnit, func: bFunc, start: bStart, qty: bQty }, regs });
 }
 
@@ -1769,8 +1770,7 @@ function updateCopyFromDropdowns() {
 function freeUnitId(from) {
     const used = new Set();
     document.querySelectorAll('.device-card').forEach(c => {
-        if (c.dataset.linkedTo) used.add(parseInt(c.querySelector('.d-uid')?.value));
-        else c.querySelectorAll('tbody tr').forEach(r => used.add(parseInt(r.querySelectorAll('input, select')[3]?.value)));
+        used.add(parseInt(c.querySelector('.d-uid')?.value));
     });
     let u = Math.max(1, from || 1);
     while (used.has(u) && u < 247) u++;
@@ -1809,13 +1809,16 @@ function mirrorRegistersFromSource(targetCard, sourceCard) {
     if (mode) toggleDeviceMode(targetCard.id.replace('dev-', ''), mode);
 }
 
-function syncMirrorUnit(devId) {
+// the Unit ID in the header is the device's unit: every register row (hidden UID column) and every mirror row takes it
+function devUnitChanged(devId) {
     const card = document.getElementById(`dev-${devId}`);
-    if (!card || !card.dataset.linkedTo) return;
+    if (!card) return;
     const u = card.querySelector('.d-uid').value;
-    card.querySelectorAll('.mirror-uid').forEach(i => i.value = u);
+    if (card.dataset.linkedTo) card.querySelectorAll('.mirror-uid').forEach(i => i.value = u);
+    else card.querySelectorAll('tbody tr').forEach(tr => { const i = tr.querySelectorAll('input, select')[3]; if (i) i.value = u; });
     markDirty('app_modbus');
 }
+function syncMirrorUnit(devId) { devUnitChanged(devId); }
 
 // the followed device changed (a row added, removed, edited): show it again in every device that follows it
 function refreshFollowers(sourceId) {
@@ -1837,8 +1840,6 @@ function setDeviceLinkState(targetId, sourceIdStr, skipConfirm = false) {
     if (!sourceIdStr) {                                                      // unlink: an independent, empty device again
         delete targetCard.dataset.linkedTo;
         if (label) label.style.display = 'none';
-        if (uidIn) uidIn.style.display = 'none';
-        if (uidLb) uidLb.style.display = 'none';
         const tb = targetCard.querySelector('tbody'); if (tb) tb.innerHTML = '';
         addRegRow(targetId, { uid: uidIn?.value });
         if (sel) sel.value = '';
@@ -1854,14 +1855,13 @@ function setDeviceLinkState(targetId, sourceIdStr, skipConfirm = false) {
         return;
     }
     if (!targetCard.dataset.linkedTo && uidIn && !skipConfirm) {              // a new follower: its own Unit ID, different from every other device
-        const own = parseInt(targetCard.querySelector('tbody tr')?.querySelectorAll('input, select')[3]?.value);
-        const srcUnit = parseInt(sourceCard.querySelector('tbody tr')?.querySelectorAll('input, select')[3]?.value);
+        const own = parseInt(uidIn.value);
+        const srcUnit = parseInt(sourceCard.querySelector('.d-uid')?.value);
         uidIn.value = own && own !== srcUnit ? own : freeUnitId((srcUnit || 0) + 1);
     }
     if (!skipConfirm) { const iv = sourceCard.querySelector('.d-interval'), mine = targetCard.querySelector('.d-interval'); if (iv && mine) mine.value = iv.value; }   // a new follower starts at the rate of the device it follows
     targetCard.dataset.linkedTo = sourceIdStr;
     if (sel) sel.value = sourceIdStr;
-    if (uidIn) uidIn.style.display = ''; if (uidLb) uidLb.style.display = '';
     const mode = sourceCard.querySelector('.d-mode')?.value || 'SINGLE';
     const modeSel = targetCard.querySelector('.d-mode');
     if (modeSel) modeSel.value = mode;
@@ -1896,7 +1896,7 @@ function addRegRow(devId, rData = null) {
     if (rId >= globalRegisterIdCounter) globalRegisterIdCounter = rId;
     const rName = rData?.name ?? `Reg ${rowIdx}`;
     const rFunc = rData?.func ?? 3;
-    const rUid  = rData?.uid  ?? 1;
+    const rUid  = rData?.uid  ?? document.querySelector(`#dev-${devId} .d-uid`)?.value ?? 1;
     const rAddr = rData?.addr ?? 3000;
     const rQty  = rData?.qty  ?? 2;
     const rType = rData?.type ?? 'FLOAT32';

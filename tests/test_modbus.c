@@ -45,10 +45,101 @@ static void cfg_get(const char *k, char *v) { if (!strcmp(k, "SYS_RM_PORT")) str
 static u32 fw_time(u32 *x) { return 1700000000; }
 static void *fw_malloc(u32 n) { return mmap(0, (n + 15) & ~15u, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0); }   /* below 4 GB: the engine keeps pointers in 32-bit words */
 static void to_net(const u8 *p, int n) { if (nsent < 4) { memcpy(sent[nsent], p, n); sentlen[nsent] = n; } nsent++; }
+static void fw_free(void *p) {}
 static int fw_strcmp(const char *a, const char *b) { return strcmp(a, b); }
 #define disc_beacon(g) ((void)(g))
 #define acl_tick(g) ((void)(g))
 #include "modbus.c"
+static int hflag(const char *c, char f)
+{
+    for (; *c >= '0' && *c <= '9'; c++);
+    for (; *c && *c != ' '; c++) if (*c == f) return 1;
+    return 0;
+}
+
+/* ---- The text job format of the early W610 builds, kept in the test only: the tests write their jobs as text, and jimg_get() turns the current text into a job image
+ * the way the page would upload it (every job as an extra entry, no Rebus blob), so the engine runs the same path as on the board. */
+/* Jobs from text: "slave,func,addr,count,type[,every[,value[,live]]];..." (decimal; type = USR number 0-10; every in
+ * 10 ms ticks, default the poll interval; an empty slave, function, count or type is the one of the job before, so a device of one type is "13,3,3203,4,7;,,3059,2,9;,,3083"; function 5, 6, 15, 16 write `value` (every 0 = once); live 1 = send this value
+ * in its own packet as soon as it is read). "L2,3[,every]" copies job 2 (counting from 0) for slave 3.
+ * "G<first>,<count>,<every>,<slave>[,<slave>...]" is "Copy Registers From": the read jobs first .. first + count - 1 (a whole device, counting
+ * from 0) again for each slave, under the register ids of the source (job_copy_dev); an empty <every> keeps the source's intervals. */
+static void load(struct mtab *t, const char *s, u32 ticks)
+{
+    long pv[5];                              /* the last plain job: an empty slave, function, count or type repeats it */
+    for (int i = 0; i < 5; i++) pv[i] = -1;
+    while (*s) {
+        int link = 0, k = 0; long f[8];
+        for (int i = 0; i < 8; i++) f[i] = -1;
+        if (*s == 'G' || *s == 'g') {
+            long g[3] = {-1, -1, -1}, sl = -1, lo = -1; int c = 0;
+            for (s++;; s++) {
+                if (*s >= '0' && *s <= '9') { if (c < 3) g[c] = (g[c] < 0 ? 0 : g[c]) * 10 + *s - '0'; else sl = (sl < 0 ? 0 : sl) * 10 + *s - '0'; }
+                else if (*s == '-' && c >= 3 && sl >= 0) { lo = sl; sl = -1; }          /* "a-b": the slaves a to b */
+                else if (*s == ',' || *s == ';' || !*s) {
+                    if (lo < 0) lo = sl;
+                    for (long u = lo; sl >= 0 && u <= sl && u < 256; u++) job_copy_dev(t, g[0], g[1], u, g[2]);     /* one device per slave id; a wrong one is skipped */
+                    sl = -1; lo = -1;
+                    if (*s != ',') break;
+                    c++;
+                }
+            }
+            if (*s == ';') s++;
+            continue;
+        }
+        if (*s == 'L' || *s == 'l') { link = 1; s++; }
+        for (; *s && *s != ';'; s++) {
+            if (*s >= '0' && *s <= '9') f[k] = (f[k] < 0 ? 0 : f[k]) * 10 + *s - '0';
+            else if (*s == ',' && k < 7) k++;
+        }
+        if (*s == ';') s++;
+        if (link) job_link(t, f[0], f[1], f[2] < 0 ? ticks : f[2]);
+        else {
+            for (int i = 0; i < 5; i++) if (i != 2) { if (f[i] < 0) f[i] = pv[i]; else pv[i] = f[i]; }
+            int j = job_add(t, f[0], f[1], f[2], f[3], f[5] < 0 ? ticks : f[5], f[4]);
+            if (j < 0) continue;
+            t->job[j].live = f[7] > 0;
+            if (!IS_READ(f[1])) for (int b = 0; b < 4; b++) job_val(t, j)[b] = f[6] < 0 ? 0 : f[6] >> (8 * b);      /* the value of a write */
+        }
+    }
+}
+
+/* Header of the job text: "<ms>[s][t][g][b][d] <jobs>". d = Debug COM (see modbus_run). s = SINGLE, t = Transparent Package, g = Modbus RTU <-> TCP bridge,
+ * b = Live apply blocked (a changed text is used only after a restart). */
+static void hdr(const char *c, const char **jobs, int *ms, int *batch, int *tr, int *br, int *blk)
+{
+    int n = 0; *batch = 1; *tr = *br = *blk = 0;
+    for (; *c >= '0' && *c <= '9'; c++) n = n * 10 + *c - '0';
+    for (; *c && *c != ' '; c++) { if (*c == 's') *batch = 0; if (*c == 't') *tr = 1; if (*c == 'g') *br = 1; if (*c == 'b') *blk = 1; }
+    if (*c == ' ') c++;
+    *ms = n; *jobs = c;
+}
+
+
+static u8 timg[JIMG_MAX]; static const char *timg_for;
+const u8 *jimg_get(void)
+{
+    if (timg_for == jobs_cfg) return timg;
+    timg_for = jobs_cfg;
+    const char *js; int ms, batch, tr, br, blk;
+    hdr(jobs_cfg, &js, &ms, &batch, &tr, &br, &blk);
+    static struct mtab *sc; if (!sc) { sc = malloc(tab_size(JOBS_MAX, DEFS_MAX, VALS_MAX)); tab_init(sc, JOBS_MAX, DEFS_MAX, VALS_MAX); } else tab_reset(sc);
+    load(sc, js, (ms + 5) / 10);
+    u8 *p = timg; memset(p, 0, sizeof timg);
+    memcpy(p, "JBIN", 4); p[8] = ms; p[9] = ms >> 8; p[10] = (batch ? 0 : JF_SINGLE) | (tr ? JF_TRANS : 0) | (br ? JF_BRIDGE : 0) | (blk ? JF_BLOCK : 0) | (hflag(jobs_cfg, 'd') ? JF_DEBUG : 0);
+    int n = 0; p[12] = 2;                                  /* the blob: no entries */
+    u8 *e = p + JIMG_HDR + 2;
+    for (int i = 0; i < sc->nj && n < 255 && (e - p) + JIMG_EXT <= JIMG_MAX; i++) {
+        const struct mjob *j = &sc->job[i]; const struct mdef *d = job_def(sc, i); u32 every = d->interval * 10;
+        e[0] = j->slave; e[1] = d->func; e[2] = d->addr; e[3] = d->addr >> 8; e[4] = d->count; e[5] = d->count >> 8; e[6] = d->dtype; e[7] = j->live;
+        e[8] = every; e[9] = every >> 8;
+        if (!IS_READ(d->func)) memcpy(e + 10, job_val(sc, i), 4);
+        e += JIMG_EXT; n++;
+    }
+    p[11] = n; p[6] = 1;
+    u16 c = mb_crc(p + 6, e - p - 6); p[4] = c; p[5] = c >> 8;
+    return timg;
+}
 static u32 start_ticks = 1;
 static void run(u32 n) { nwrite = reads = maxspan = 0; ticks = 0; limit = n; nreq = nsent = 0; memset(rxb, 0, sizeof rxb); memset(&ram, 0, sizeof ram); if (!setjmp(out)) modbus_run(start_ticks); }
 int main(void)
@@ -70,29 +161,29 @@ int main(void)
     jobs_cfg = "100 1,3,0,1,5,1;1,3,2,2,9,10;G0,2,,2,3"; run(400);
     assert(nsent >= 1); p = sent[0]; n = sentlen[0]; assert(crc16(p, n - 2) == 0 && (p[3] | p[4] << 8) == (4 + 2 + 4 + 4) * 3);
     assert(p[5] == UINT16 && p[6] == 1 && p[7] == 1 && p[9] == 0 && p[10] == 0);                                        /* slave 1, register id 1, register 0 = 0 */
-    assert(p[19] == UINT16 && p[20] == 2 && p[21] == 1 && p[22] == 0 && p[23] == 0xe8 && p[24] == 0x03);              /* follower, slave 2: the SAME register id 1, its own value 1000 */
-    assert(p[25] == FLOAT32 && p[26] == 2 && p[27] == 2 && p[28] == 0);                                                 /* slave 2, register id 2 */
-    assert(p[33] == UINT16 && p[34] == 3 && p[35] == 1 && p[36] == 0 && p[37] == 0xd0 && p[38] == 0x07);              /* slave 3 likewise: 2000 */
+    assert(p[19] == UINT16 && p[20] == 2 && p[21] == 3 && p[22] == 0 && p[23] == 0xe8 && p[24] == 0x03);              /* slave 2 (a plain job here: the image has no links outside the Rebus blob, tests/test_bin.c covers the shared ids): id 3, its own value 1000 */
+    assert(p[25] == FLOAT32 && p[26] == 2 && p[27] == 4 && p[28] == 0);                                                 /* slave 2, id 4 */
+    assert(p[33] == UINT16 && p[34] == 3 && p[35] == 5 && p[36] == 0 && p[37] == 0xd0 && p[38] == 0x07);              /* slave 3 likewise: 2000 */
     jobs_cfg = "100 1,3,0,1,5,1;G0,1,,1,2;G0,1,5,0,300;G9,1,,2;G0,1,,2"; run(400);                                    /* same unit as the source, a bad slave id, a bad range: skipped; the last G is fine */
     assert(nsent >= 1 && (sent[0][3] | sent[0][4] << 8) == 6 + 6);                                                      /* two jobs: the source and slave 2 */
     {   /* 64 devices x 14 registers: one source device and "2-64" followers (896 jobs, text under the 255 characters of the stock setting) */
-        static char big[300]; static struct mjob tb[JOBS_MAX]; char *q = big;
+        static char big[300]; struct mtab *tb = fw_malloc(tab_size(JOBS_MAX, DEFS_MAX, VALS_MAX)); char *q = big; tab_init(tb, JOBS_MAX, DEFS_MAX, VALS_MAX);
         for (int i = 0; i < 14; i++) q += sprintf(q, "%s1,3,%d,1,5", i ? ";" : "", i);
         q += sprintf(q, ";G0,14,,2-64"); assert(strlen(big) < 255);
         load(tb, big, 100);
-        int n = 0, ok = 1; for (int i = 0; i < JOBS_MAX; i++) n += tb[i].used;
-        for (int i = 14; i < 14 + 63 * 14; i++) ok &= tb[i].used && tb[i].slave == 2 + (i - 14) / 14 && tb[i].src == (i - 14) % 14 + 1;
+        int n = 0, ok = 1; for (int i = 0; i < tb->nj; i++) n += tb->job[i].used;
+        for (int i = 14; i < 14 + 63 * 14; i++) ok &= tb->job[i].used && tb->job[i].slave == 2 + (i - 14) / 14 && tb->job[i].src == (i - 14) % 14 + 1;
         assert(n == 896 && ok);
-        memset(tb, 0, sizeof tb); load(tb, "1,3,0,1,5;G0,1,,2-4,9,11-12", 100);
-        n = 0; for (int i = 0; i < JOBS_MAX; i++) n += tb[i].used;
-        assert(n == 7 && tb[3].slave == 4 && tb[4].slave == 9 && tb[5].slave == 11 && tb[6].slave == 12);
+        tab_reset(tb); load(tb, "1,3,0,1,5;G0,1,,2-4,9,11-12", 100);
+        n = 0; for (int i = 0; i < tb->nj; i++) n += tb->job[i].used;
+        assert(n == 7 && tb->job[3].slave == 4 && tb->job[4].slave == 9 && tb->job[5].slave == 11 && tb->job[6].slave == 12);
         /* an empty slave, function, count or type repeats the job before */
-        memset(tb, 0, sizeof tb); load(tb, "13,3,3203,4,7;,,3059,2,9;,,3083,;4,,10;,6,5,,,,9", 100);
-        assert(tb[0].slave == 13 && tb[0].func == 3 && tb[0].count == 4 && tb[0].dtype == 7);
-        assert(tb[1].slave == 13 && tb[1].func == 3 && tb[1].addr == 3059 && tb[1].count == 2 && tb[1].dtype == 9);
-        assert(tb[2].slave == 13 && tb[2].addr == 3083 && tb[2].count == 2 && tb[2].dtype == 9);
-        assert(tb[3].slave == 4 && tb[3].func == 3 && tb[3].addr == 10 && tb[3].count == 2 && tb[3].dtype == 9);
-        assert(tb[4].slave == 4 && tb[4].func == 6 && tb[4].addr == 5 && tb[4].count == 1);
+        tab_reset(tb); load(tb, "13,3,3203,4,7;,,3059,2,9;,,3083,;4,,10;,6,5,,,,9", 100);
+        assert(tb->job[0].slave == 13 && job_def(tb,0)->func == 3 && job_def(tb,0)->count == 4 && job_def(tb,0)->dtype == 7);
+        assert(tb->job[1].slave == 13 && job_def(tb,1)->func == 3 && job_def(tb,1)->addr == 3059 && job_def(tb,1)->count == 2 && job_def(tb,1)->dtype == 9);
+        assert(tb->job[2].slave == 13 && job_def(tb,2)->addr == 3083 && job_def(tb,2)->count == 2 && job_def(tb,2)->dtype == 9);
+        assert(tb->job[3].slave == 4 && job_def(tb,3)->func == 3 && job_def(tb,3)->addr == 10 && job_def(tb,3)->count == 2 && job_def(tb,3)->dtype == 9);
+        assert(tb->job[4].slave == 4 && job_def(tb,4)->func == 6 && job_def(tb,4)->addr == 5 && job_def(tb,4)->count == 1);
     }
     /* no jobs saved: nothing is polled and the serial data keeps going to the network (the tap stays off) */
     jobs_cfg = "200"; run(20); assert(nreq == 0 && nsent == 0 && rxb[0] == 0);
@@ -126,6 +217,13 @@ int main(void)
     jobs_cfg = "100 1,3,0,1,5,1"; cfg_at = 100; cfg_new = "100 2,3,0,1,5,1"; run(400); cfg_at = 0; assert(lastslv == 2 && !((struct gw *)(unsigned long)rxb[2])->pend);
     jobs_cfg = "100b 1,3,0,1,5,1"; cfg_at = 100; cfg_new = "100b 2,3,0,1,5,1"; run(400); cfg_at = 0; assert(lastslv == 1 && ((struct gw *)(unsigned long)rxb[2])->pend);
     jobs_cfg = "100 1,3,0,1,5,1"; cfg_at = 100; cfg_new = "100b 2,3,0,1,5,1"; run(400); cfg_at = 0; assert(lastslv == 1 && ((struct gw *)(unsigned long)rxb[2])->pend);
+    /* a change that holds more jobs than the table of this start (sized to its config, half as much again): the old jobs go on, the page gets the P line;
+     * a change that fits (more jobs, same table) is loaded */
+    jobs_cfg = "100 1,3,0,1,5,1"; cfg_at = 100; cfg_new = "100 1,3,0,1,5,1;G0,1,,2-60"; run(400); cfg_at = 0;
+    assert(lastslv == 1 && ((struct gw *)(unsigned long)rxb[2])->pend && ((struct mtab *)(unsigned long)((struct gw *)(unsigned long)rxb[2])->jobs)->nj == 1);
+    jobs_cfg = "100 1,3,0,1,5,1"; cfg_at = 100; cfg_new = "100 1,3,0,1,5,1;G0,1,,2-4"; run(400); cfg_at = 0;
+    assert(!((struct gw *)(unsigned long)rxb[2])->pend && ((struct mtab *)(unsigned long)((struct gw *)(unsigned long)rxb[2])->jobs)->nj == 4);
+    jobs_cfg = "100 1,3,0,1,5,1;1,3,1,1,5"; run(50); { struct mtab *t = (struct mtab *)(unsigned long)((struct gw *)(unsigned long)rxb[2])->jobs; assert(t->jmax == 19 && t->nj == 2); }   /* 2 jobs: room for 2 + 1 + 16 */
     jobs_cfg = "100 1,3,0,1,5,1"; cfg_at = 100; cfg_new = "100 1,3,0,1,5,1;2,3,0,1,5,1"; run(400); cfg_at = 0; assert(lastslv == 2 || lastslv == 1);
     /* Live: the live job is sent at once in its own packet, the other in the aggregated one */
     jobs_cfg = "100 1,3,0,1,5,5,,1;1,3,50,1,5,20"; run(100); assert(nsent >= 3 && sent[0][3] == 6 && sent[0][5] == UINT16);

@@ -32,15 +32,14 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const exp = { timeout_mode: 'on', Timeout_Time_name: '600', reboottime_mode: 'on', RebootTime_Time: '24', upnp_en: '1', upnp_ext_port: '1880', upnp_int_port: '1880', upnp_time: '1', m2m_udlx: 'on', m2m_aabr: 'on', trxen_en: 'on', trxt_Time: '3',
       httpdscmode_en: 'short', Httpdscmode_Time: '30', httpd_mode: 'new', httpd_server: '10.10.100.200', httpd_port: '80', httpd_type: 'POST', httpd_path: '/abcd', httpd_head: 'Content-type:text/html;charset=utf-8', monitor_mode: 'on', monitor_to: '60' };
     for (const k in exp) assert.strictEqual(s[k], exp[k], k);
-    assert(/g/.test(s.ModbusPoll_Time.split(' ')[0]) && s.modbuspoll_en == 'on', 'Modbus RTU <-> TCP is the g flag of the job text');
+    assert(/g/.test(s.ModbusPoll_Time.split(' ')[0]) && s.modbuspoll_en == 'on', 'Modbus RTU <-> TCP is the bridge flag of the job image');
     d.getElementById('c_proto').value = 'TRANSPARENT'; await w.dtmLoad(); assert.strictEqual(d.getElementById('c_proto').value, 'MODBUS_RTU_TCP');
     // reload shows what was saved
     await w.xload(XPK('comm_httpc')); assert.strictEqual($('comm_httpc', 'httpd_server').value, '10.10.100.200');
-    // Copy Registers From: a repeated job of another slave is saved as a link and reads back as the same jobs
+    // The job image: the page's jobs go in and come back the same (the reads of one slave and interval are listed together, in the order of their first job)
     const J = (uid, addr, iv) => ({ uid, fc: 3, addr, qty: 2, type: 9, interval: iv || 1000 }), jobs = [J(1, 100), J(1, 102), J(2, 100), J(2, 102), J(3, 100, 500), J(1, 100)];
-    const t = w.jobsText(jobs, 1000, false, false); console.log(t);
-    assert.strictEqual(t, '1000 1,3,100,2,9;,,102;L0,2;L1,2;L0,3,50;,,100');
-    const back = w.jobsParse(t).jobs; assert.strictEqual(back.length, 6); assert.strictEqual(JSON.stringify(back.map(j => [j.uid, j.addr, j.interval])), JSON.stringify(jobs.map(j => [j.uid, j.addr, j.interval])));
+    const im = w.jimgBuild(jobs, { ms: 1000 }), back = w.jimgParse(im.img); console.log('image', im.img.length, 'bytes');
+    assert.strictEqual(back.jobs.length, 6); assert.strictEqual(JSON.stringify(back.jobs.map(j => [j.uid, j.addr, j.interval])), JSON.stringify([[1, 100, 1000], [1, 102, 1000], [1, 100, 1000], [2, 100, 1000], [2, 102, 1000], [3, 100, 500]]));
     // Wi-Fi scan: the MAC has colons, a dummy row is dropped (rows as the real board prints them)
     const row = (n, m, ch, au) => `<tr> <td><input type=radio name=selectedSSID  value="${n}" onClick="selectedSSIDChange(this.value,'${m}','Infrastructure',${ch},'AES','${au}')"></td> <td>${n}</td> <td>a2:56:2c:8e:9a:91</td> <td>100</td> <td>${ch}</td> <td>AES</td> <td>${au}</td> <td>In</td></tr>`;
     const nets = w.scanParse('<table>' + row('USR_HAHA', 'a2562c8e9a91', 1, 'WPA3SAE') + row('Dummy', 'BSSID', 0, 'WPA2PSK') + row('Lab', '0eb9b24d116d', 6, 'WPA2PSK') + '</table>');

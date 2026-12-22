@@ -1,0 +1,9 @@
+08:54:21 waiting for board to go down (power off now)
+08:54:36 down
+08:54:54 ping back
+5 packets transmitted, 5 received, 0% packet loss, time 4095ms
+rtt min/avg/max/mdev = 0.440/0.522/0.612/0.062 ms
+0x4 ['Address = 0xbc050004, Value = 0x249e2ed0'] OK
+0xc ['Address = 0xbc05000c, Value = 0xd4de0c00'] OK
+0x18 ['Address = 0xbc050018, Value = 0xa4f38f65'] OK
+08:55:11 done

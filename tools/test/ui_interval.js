@@ -2,6 +2,7 @@
 // For each value: set the field, Save, restart the board with the Reboot button, then count the requests the simulator receives for 20 s and compare
 // with the expected rate. 3 slaves, one job each, SINGLE or BATCH as given. usage: node ui_interval.js [host] [SINGLE|BATCH] [list of ms]
 const path = require('path'), http = require('http'), fs = require('fs'), { execSync } = require('child_process');
+const jobsImg = require('./jobs_img.js');
 const puppeteer = require(path.join(__dirname, '../build/ui/node_modules/puppeteer-core'));
 const H = process.argv[2] || '192.168.2.100', MODE = process.argv[3] || 'SINGLE', LIST = (process.argv[4] || '1,10,20,50,100,250,500,1000').split(',').map(Number);
 const SIMLOG = '/tmp/claude-1000/s/821311782409/scratchpad/rtu_sim14.log', AUTH = 'Basic ' + Buffer.from('admin:admin').toString('base64'), sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -18,14 +19,14 @@ async function open() {
 }
 (async () => {
   br = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox'] });
-  const start = await cfg('app_config.html'); console.log('mode ' + MODE + ' | ms | saved text | requests/s seen | expected/s | board');
+  const start = await cfg('app_config.html'), startImg = await jobsImg.get(H); console.log('job image before: ' + jobsImg.describe(startImg)); console.log('mode ' + MODE + ' | ms | saved text | requests/s seen | expected/s | board');
   try {
     for (const ms of LIST) {
       await open();
       await pg.evaluate((m) => { document.querySelectorAll('.device-card').forEach(c => c.remove()); for (let s = 1; s <= 3; s++) createNewDevice({ id: s, name: 'S' + s, mode: m, interval: 1000, regs: [{ id: s, name: 'R', func: 3, uid: s, addr: 0, qty: 2, type: 'UINT32' }] }); }, MODE);
       await pg.evaluate(ms => { const i = document.getElementById('a_interval'); i.value = ms; i.dispatchEvent(new Event('input', { bubbles: true })); const p = document.getElementById('a_polling'); p.value = 'YES'; }, ms);
       await pg.$eval('[onclick="saveModbus()"]', e => e.click()); await sleep(5000);
-      const t = (await cfg('app_config.html')).ModbusPoll_Time;
+      const t = jobsImg.describe(await jobsImg.get(H));
       await pg.evaluate(() => reboot()); await sleep(10000);
       const ok = await waitUp(150000); await sleep(25000);
       if (!ok) { console.log(ms + ' | BOARD DID NOT COME BACK'); break; }
@@ -36,8 +37,9 @@ async function open() {
     }
   } finally {
     await br.close();
-    const body = 'CMD=' + encodeURIComponent(' Application Setting') + '&GO=app_config.html&SET0=306053632=' + encodeURIComponent(start.modbuspoll_en) + '&SET1=306119168=' + encodeURIComponent(start.ModbusPoll_Time);
+    const body = 'CMD=' + encodeURIComponent(' Application Setting') + '&GO=app_config.html&SET0=306053632=' + encodeURIComponent(start.modbuspoll_en);
     try { execSync(`curl -s -m 20 -o /dev/null -u admin:admin -d '${body}' http://${H}/EN/do_cmd.html`); } catch (e) { }
-    const back = await cfg('app_config.html'); console.log('restored: ' + (back.ModbusPoll_Time == start.ModbusPoll_Time && back.modbuspoll_en == start.modbuspoll_en));
+    const okImg = startImg ? await jobsImg.putRetry(H, startImg) : null;
+    const back = await cfg('app_config.html'); console.log('restored: ' + (okImg !== false && back.modbuspoll_en == start.modbuspoll_en) + (okImg === null ? ' (no job image before; the last test image stays)' : ''));
   }
 })();
