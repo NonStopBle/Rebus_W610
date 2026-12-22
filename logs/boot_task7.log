@@ -1,0 +1,11 @@
+0xbc050004 ['Address = 0xbc050004, Value = 0x609f9707'] want 0x609f9707 OK
+0xbc05000c ['Address = 0xbc05000c, Value = 0xd4de0c00'] want 0xd4de0c00 OK
+0xbc050018 ['Address = 0xbc050018, Value = 0x58e849da'] want 0x58e849da OK
+0x802cd700 ['Address = 0xb02cd700, Value = 0xbaddbadd'] want 0x314d4152 MISMATCH
+0x802cd704 ['Address = 0xb02cd704, Value = 0xbaddbadd'] want 0x802cd700 MISMATCH
+0x802cd708 [] want 0x20000 MISMATCH
+0x802cd70c ['Address = 0xb02cd708, Value = 0xbaddbadd', 'CMD>Address = 0xb02cd70c, Value = 0xbaddbadd'] want 0x802ed700 MISMATCH
+4 MISMATCH
+usr.html 200 54879
+10 packets transmitted, 10 received, 0% packet loss, time 2737ms
+rtt min/avg/max/mdev = 0.378/0.466/0.620/0.072 ms

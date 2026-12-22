@@ -1,0 +1,20 @@
+09:40:16 waiting for board to go down (power off now)
+09:41:21 down
+09:41:21 ping back
+5 packets transmitted, 5 received, 0% packet loss, time 4130ms
+rtt min/avg/max/mdev = 0.392/98.326/489.725/195.699 ms
+0xbc050004 ['Address = 0xbc050004, Value = 0x609f9707'] want 0x609f9707 OK
+0xbc05000c ['Address = 0xbc05000c, Value = 0xd4de0c00'] want 0xd4de0c00 OK
+0xbc050018 ['Address = 0xbc050018, Value = 0x58e849da'] want 0x58e849da OK
+U,121
+U,126
+usr.html 200
+09:41:58 done
+09:45:13 U,8
+09:45:24 U,18
+09:45:34 U,28
+09:45:44 U,38
+0xbc050004 ['Address = 0xbc050004, Value = 0x609f9707'] want 0x609f9707 OK
+0xbc05000c ['Address = 0xbc05000c, Value = 0xd4de0c00'] want 0xd4de0c00 OK
+0xbc050018 ['Address = 0xbc050018, Value = 0x58e849da'] want 0x58e849da OK
+usr.html 200

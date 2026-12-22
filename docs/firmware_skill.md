@@ -862,7 +862,7 @@ With that, the unpacked image may grow. How the RAM area works (`src/modbus.ld`,
   (`lui t9; addiu t9; jr t9; nop`) in flash, which `check_flash.py` decodes and checks against the symbols.
   Callers (poll thread MB_RUN, `stub_disc`, the `gw_write` trampoline in `ui_slot.py`) did not change.
   To move another file to flash, add `*mb_<name>.o(.text*)` to the FLASH `.text` line; everything else lands in RAM.
-* Check on the board: telnet `os`, `reg r 802CD700` should read 0x314D4152 ("RAM1"), then 0x802CD700, 0x20000, 0x802ED700.
+* Check on the board: telnet `reg r 802CD700` cannot read RAM (it only reaches the 0xB0.. register window, see the telnet note above). Read line `U,<s>` of `/EN/vals.html` instead: the Modbus engine that counts it runs from the RAM area, so a `U` that is small after a boot and grows by 10 every 10 s proves the RAM code runs. 2026-12-22 task 7 build: U = 4 at 09:45:08 after a power cycle, then 8, 18, 28, 38 (`logs/powercycle_task7.log`).
 * `RAM_BASE`/`RAM_RES` appear in `modbus.ld`, `ram.c`, `patch_join.py`, `mkupload_join.py`, `check_flash.py`: change them together.
 
 ### 9.6 U-Boot, fwB and Image1Try (2026-12-22, PC disassembly of dumps/uboot.bin)

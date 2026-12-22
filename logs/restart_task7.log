@@ -1,0 +1,9 @@
+09:39:25 reboot sent
+09:39:30 web down
+09:39:36 web up
+0xbc050004 ['Address = 0xbc050004, Value = 0x609f9707'] want 0x609f9707 OK
+0xbc05000c ['Address = 0xbc05000c, Value = 0xd4de0c00'] want 0xd4de0c00 OK
+0xbc050018 ['Address = 0xbc050018, Value = 0x58e849da'] want 0x58e849da OK
+U,17
+U,22
+usr.html 200
