@@ -1,0 +1,7 @@
+11:42:00 reboot sent
+11:42:06 web down
+11:42:12 web up
+11:42:29 upload sent, reply 1024 bytes
+11:42:34 web down
+web did not go up
+EXIT=1
