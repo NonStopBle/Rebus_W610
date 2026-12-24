@@ -1,0 +1,15 @@
+PASS Auto: client gets packets 20
+PASS Auto: client in the table ['Q,1,192.168.2.105,55556,2,864,7,0']
+PASS Specify: unlisted sender gets nothing 0
+PASS Specify: unlisted data not on the serial port (188, 188)
+PASS Specify: the listed address shows in the table without a port ['Q,1,192.168.2.99,0,0,0,0,0']
+PASS Specify: listed sender data reaches the serial port (188, 196)
+PASS Specify: listed client gets packets 18
+PASS Leave payload: no more packets 0
+PASS Leave payload: not forwarded to the serial port (198, 198)
+PASS Leave payload: stays revoked in Specify 0
+PASS Reply To This Device's Port: packets on port 2102 (17, 0)
+PASS KICK removes the slot (['Q,1,192.168.2.105,48125,14,2952,2,0'], [])
+PASS KICK: kicked client gets nothing 0
+PASS A kicked client is back after it sends 18
+ALL PASSED
